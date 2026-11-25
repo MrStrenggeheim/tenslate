@@ -11,6 +11,7 @@ Undo restores the two tensors and their original positions.
 | --- | --- |
 | `schemaVersion` | Integer document version, currently 1. |
 | `grid` | Cell size in pixels at 100% zoom, from 8 to 128. |
+| `tensorShape` | Optional board convention for ordinary tensors: `square` (default) or `round`. |
 | `nodes` | Tensor, equation, note, code, plot and custom notation objects. |
 | `indices` | Index IDs and their positive integer or symbolic dimensions. |
 | `output` | Index IDs retained in the result, in axis order. |
@@ -28,12 +29,18 @@ An index appearing on three or more axes forms a hyperedge.
 Any shared index listed in `output` survives contraction once, as in batched matrix multiplication.
 Removing an index from `output` designates it for summation when its last occurrences are inside the contracted region.
 
-Store LaTeX or plain text in `text` on equations or notes respectively.
+Store Markdown and LaTeX together in the `text` of a `note` node.
+For example, `"text":"**Bond dimension** $\\chi = 4$"` mixes Markdown emphasis and inline math.
+Legacy `equation` nodes accept raw TeX.
 Code references carry a workspace-relative `path`, with an optional `symbol` or one-based `line`.
 Plots carry a source `path`, optional `xLabel` and `yLabel`, and a snapshot of numeric `[x,y]` pairs in `points`.
 The example CSV contains illustrative data.
 
 ## Add a graphical notation
+
+For a standard component, use `{"op":"primitive","name":"isometry","id":"W","x":2,"y":4,"dim":"χ"}`.
+Supported names are `scalar`, `vector`, `matrix`, `order3`, `operator`, `identity`, `copy`, `isometry` and `unitary`.
+The set of symbols, shapes, ordered legs and color roles is defined in `media/notation.js`.
 
 For a tensor with a distinct outline, define a board-local kind and use its ID on each instance.
 The following batch adds a three-by-five isometry with two physical legs and one symbolic bond leg.
@@ -67,6 +74,8 @@ Use normalized coordinates from 0 to 1, with y increasing downward.
 Span both extremes on each axis so the outline meets the component's grid bounds.
 Omit repeated endpoints and vertices along straight edges.
 The editor scales the outline to each instance's width and height.
+An optional `role` on a notation definition selects a named palette entry.
+An instance can override that role using its `notation` field and still retain the definition's outline.
 
 ## Operations
 
@@ -79,12 +88,15 @@ Read generated axis and index IDs from the resulting document.
 | Operation | Arguments besides `op` | Effect |
 | --- | --- | --- |
 | `template` | `template`, optional `x,y` | Insert a network in whole grid cells. |
+| `primitive` | `name`, optional `id,label,x,y,dim` | Insert a standard tensor component with its axes. |
 | `add` | `kind`, optional `id,label,x,y,w,h` and kind-specific fields | Insert an object. |
 | `defineNotation` | `notation:{id,label,shape,points?}` | Register a tensor kind on this board. |
 | `move` | `id,x,y` | Move one object. |
 | `update` | `id,changes` | Edit content, geometry, label or source fields. |
 | `grid` | `size` | Set pixels per cell. |
 | `leg` | `id`, optional `side,dim` | Add an open output axis. |
+| `connectEdges` | `from,to` containing `node,side` and optional `axis` | Join tensor edges in one transaction, reusing eligible open axes. |
+| `setDimension` | `index,dim` | Change the shared dimension across all occurrences. |
 | `connect` | Axis IDs `a,b`, optional `retain:true` | Join equally sized open legs and optionally retain the result as an output. |
 | `joinIndex` | `axis,index` | Attach an open leg to an existing index of the same dimension. |
 | `disconnect` | `axis` | Detach an occurrence and expose both sides. |

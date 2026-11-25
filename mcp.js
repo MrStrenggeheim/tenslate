@@ -2,17 +2,38 @@
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { z } = require('zod');
+const {discover,call} = require('./bridge-discovery');
 
-const server = new McpServer({name: 'axonquill', version: '0.1.0'});
+const version = require('./package.json').version;
+const server = new McpServer({name: 'axonquill', version});
+const cli = process.argv.slice(2);
+if (cli.length && (cli.length !== 2 || cli[0] !== '--workspace' || !cli[1])) {
+  console.error('Usage: node mcp.cjs [--workspace <folder>]');
+  process.exit(2);
+}
+const workspace = cli[1] || process.cwd();
+const assigned = !cli.length && process.env.AXONQUILL_WINDOW && process.env.AXONQUILL_SESSION
+  ? {id:process.env.AXONQUILL_WINDOW,token:process.env.AXONQUILL_SESSION} : undefined;
+let observed;
 function register(name, description, inputSchema) {
   server.registerTool(name, {description, inputSchema}, async args => {
-    const response = await fetch('http://127.0.0.1:' + process.env.AXONQUILL_PORT, {
-      method: 'POST',
-      headers: {'Content-Type':'application/json', Authorization:'Bearer ' + process.env.AXONQUILL_SESSION},
-      body: JSON.stringify({tool:name, args})
-    });
-    const data = await response.json();
-    return {isError: !response.ok, content:[{type:'text', text: data.error || JSON.stringify(data.result ?? null)}]};
+    try {
+      const record = assigned || await discover(workspace);
+      if (name === 'apply_operations') {
+        if (observed?.id !== record.id || observed.uri !== args.uri) {
+          throw new Error('Read the current board or selection before applying edits.');
+        }
+        args = {...args, expectedDocumentId:observed.documentId};
+      }
+      const {result,error} = await call(record,{tool:name,args,scope:record.scope});
+      if (error) throw new Error(error);
+      observed = {id:record.id,uri:result.uri,documentId:result.documentId};
+      return {content:[{type:'text',text:JSON.stringify(result)}]};
+    } catch (error) {
+      const message = ['ENOENT','ECONNREFUSED','ECONNRESET'].includes(error.code)
+        ? 'Could not reach the Axonquill editor. Open a board in the registered workspace and retry.' : error.message;
+      return {isError:true,content:[{type:'text',text:message}]};
+    }
   });
 }
 register('get_board', 'Read the currently open scientific board, including stable IDs and its document revision.', {});

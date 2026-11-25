@@ -19,9 +19,9 @@
       ]
     },
     {
-      "id": "expansion", "kind": "equation", "label": "Basis expansion",
+      "id": "expansion", "kind": "note", "label": "Basis expansion",
       "x": 2, "y": 8, "w": 10, "h": 3,
-      "text": "C_{ps}=\\sum_{k=1}^{4} W_{pk} A_{ks}"
+      "text": "Contract the **shared bond** $k$.\n\n$$C_{ps}=\\sum_{k=1}^{4} W_{pk} A_{ks}$$"
     },
     {
       "id": "metrics", "kind": "plot", "label": "Example residual",

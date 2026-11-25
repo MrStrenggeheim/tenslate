@@ -3,7 +3,7 @@
   "displayName": "Axonquill — Scientific Whiteboard",
   "description": "Draw tensor networks, contract indices, and connect equations and experiment results on a grid-aligned research board.",
   "publisher": "FlorianHunecke",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "PolyForm-Noncommercial-1.0.0",
   "icon": "assets/icon.png",
   "galleryBanner": {
@@ -43,6 +43,11 @@
       }
     ],
     "commands": [
+      {
+        "command": "axonquill.connectClaude",
+        "title": "Connect Claude Code",
+        "category": "Axonquill"
+      },
       {
         "command": "axonquill.newBoard",
         "title": "New Scientific Board",
@@ -98,12 +103,16 @@
     "build": "node scripts/build.js",
     "test": "node --test test/*.test.js",
     "test:host": "node test/integration/run.cjs",
-    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --out artifacts/axonquill-0.1.0.vsix"
+    "test:native": "node test/integration/native-mcp.cjs",
+    "test:ui": "node --test --test-concurrency=1 test/ui/*.test.cjs",
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --out artifacts/"
   },
   "files": [
     "extension.js",
     "host-data.js",
     "agent-tools.js",
+    "bridge-discovery.js",
+    "claude-setup.js",
     "export-svg.js",
     "model.js",
     "assets/icon.png",
@@ -120,11 +129,19 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@playwright/test": "1.65.1",
     "@types/vscode": "1.102.0",
+    "@vscode/markdown-it-katex": "1.1.2",
     "@vscode/test-electron": "3.1.0",
     "@vscode/vsce": "4.1.1",
     "csv-parse": "7.0.3",
     "esbuild": "0.28.2",
     "katex": "0.19.1",
+    "lucide-static": "1.80.0",
+    "markdown-it": "15.0.3",
     "zod": "4.6.7"
+  },
+  "overrides": {
+    "@vscode/markdown-it-katex": {
+      "katex": "$katex"
+    }
   }
 }

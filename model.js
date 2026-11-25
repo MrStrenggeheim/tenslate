@@ -2,9 +2,10 @@
 
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
+const { primitives } = require('./media/notation');
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const TEMPLATES = ['empty', 'mps', 'mpo', 'peps', 'ring', 'ttn', 'tucker', 'cp', 'mera', 'circuit'];
-const SIZES = { tensor: [3, 2], note: [7, 4], equation: [8, 3], code: [7, 3], plot: [9, 5] };
+const SIZES = { tensor: [2, 2], note: [7, 4], equation: [8, 3], code: [7, 3], plot: [9, 5] };
 const SHAPES = ['rect', 'ellipse', 'triangle', 'diamond', 'polygon'];
 const identities = prefix => prefix + '-' + randomUUID();
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -58,6 +59,7 @@ function validatePolygon(points) {
 function validateCore(board) {
   assert(record(board) && board.schemaVersion === 1, 'Use an Axonquill board with schemaVersion 1.');
   assert(Number.isInteger(board.grid) && board.grid >= 8 && board.grid <= 128, 'Grid size must be an integer from 8 to 128 pixels.');
+  assert(board.tensorShape === undefined || ['square','round'].includes(board.tensorShape), 'Choose square or round tensor outlines.');
   for (const key of ['nodes', 'indices', 'output', 'notations']) assert(Array.isArray(board[key]), key + ' must be an array.');
   const ids = new Set();
   function unique(item, type) {
@@ -106,10 +108,12 @@ function validateCore(board) {
   return board;
 }
 
-const frameFields = ['grid', 'nodes', 'indices', 'output', 'notations'];
+const frameFields = ['grid', 'nodes', 'indices', 'output', 'notations', 'tensorShape'];
 
 function canvasState(board) {
-  return Object.fromEntries(frameFields.map(key => [key,board[key]]));
+  // Canonicalize the original square convention for preexisting sequence frames.
+  return Object.fromEntries(frameFields.filter(key => key !== 'tensorShape' || board.tensorShape === 'round')
+    .map(key => [key,board[key]]));
 }
 
 function validate(board) {
@@ -173,12 +177,12 @@ function bond(board, a, sideA, b, sideB, dim = 4) {
 
 function template(board, name, x, y) {
   assert(TEMPLATES.includes(name), 'Choose an available network template.');
-  const site = (col, row, label) => addNode(board, {kind:'tensor', x:x+col, y:y+row, label});
+  const site = (col, row, label, notation) => addNode(board, {kind:'tensor', x:x+col, y:y+row, label, notation});
   if (name === 'empty') return;
   if (name === 'mps' || name === 'mpo') {
     let prev;
     for (let i = 0; i < 5; i++) {
-      const cell = site(5*i, 0, (name === 'mps' ? 'A' : 'W') + (i+1));
+      const cell = site(5*i, 0, (name === 'mps' ? 'A' : 'W') + (i+1), name === 'mps' ? 'state' : 'operator');
       if (prev) bond(board, prev, 'right', cell, 'left');
       leg(board, cell);
       if (name === 'mpo') leg(board, cell, 'top');
@@ -187,16 +191,23 @@ function template(board, name, x, y) {
   } else if (name === 'peps') {
     const cells = [];
     for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-      const cell = site(c*6, r*5, 'A' + (r+1) + (c+1));
+      const cell = site(c*6, r*5, 'A' + (r+1) + (c+1), 'state');
       if (c) bond(board, cells.at(-1), 'right', cell, 'left');
       if (r) bond(board, cells[(r-1)*3+c], 'bottom', cell, 'top');
       leg(board, cell);
       cells.push(cell);
     }
   } else if (name === 'ring') {
-    const sites = [[3,0],[9,0],[12,4],[9,8],[3,8],[0,4]].map(([c,r],i) => site(c,r,'A'+(i+1)));
-    const routing = [['right','left'],['right','top'],['bottom','right'],['left','right'],['left','bottom'],['top','left']];
-    sites.forEach((cell,i) => { bond(board,cell,routing[i][0],sites[(i+1)%6],routing[i][1]); leg(board,cell); });
+    // A four-cell run and seven-cell rise approximates 60° on the snap grid.
+    const sites = [[4,0],[12,0],[16,7],[12,14],[4,14],[0,7]].map(([c,r],i) => site(c,r,'A'+(i+1),'state'));
+    const outgoing = ['right','bottom','bottom','left','top','top'];
+    const incoming = ['bottom','left','top','top','right','bottom'];
+    const outward = ['top','top','right','bottom','bottom','left'];
+    sites.forEach((cell,i) => {
+      const next = (i+1) % sites.length;
+      bond(board,cell,outgoing[i],sites[next],incoming[next]);
+      leg(board,cell,outward[i]);
+    });
   } else if (name === 'ttn') {
     let level = [site(9,0,'W1')];
     for (let depth = 1; depth <= 2; depth++) {
@@ -210,17 +221,17 @@ function template(board, name, x, y) {
     }
   } else if (name === 'cp' || name === 'tucker') {
     const core = site(9,0,name === 'cp' ? 'δ' : 'G');
-    if (name === 'cp') core.notation = 'copy';
+    if (name === 'cp') {core.notation = 'copy'; core.w = core.h = 1; core.x++;}
     for (let i = 0; i < 4; i++) {
       const factor = site(i*6,5,'A'+(i+1));
       bond(board,core,'bottom',factor,'top'); leg(board,factor);
     }
   } else if (name === 'mera') {
-    const left = site(2,0,'W1'), right = site(10,0,'W2'), unitary = site(6,5,'U');
+    const left = site(2,0,'W1','isometry'), right = site(10,0,'W2','isometry'), unitary = site(6,5,'U','unitary');
     for (const cell of [left,right]) { leg(board,cell,'top',4); leg(board,cell,'bottom',4); bond(board,cell,'bottom',unitary,'top'); }
     leg(board,unitary,'bottom',4); leg(board,unitary,'bottom',4);
   } else {
-    const h = site(0,0,'H'), c = site(6,2,'CX'), u = site(12,4,'U');
+    const h = site(0,0,'H','unitary'), c = site(6,2,'CX','unitary'), u = site(12,4,'U','unitary');
     leg(board,h,'left'); bond(board,h,'right',c,'left',2); leg(board,c,'left');
     leg(board,c,'right'); bond(board,c,'right',u,'left',2); leg(board,u,'right');
   }
@@ -280,30 +291,93 @@ function contract(board, op) {
   cleanIndices(board);
 }
 
-function cloneNodes(board, op) {
-  const nodes = selection(board, op.ids);
-  const map = new Map();
-  const boundary = new Set(board.nodes.filter(n=>!nodes.includes(n)).flatMap(n=>n.axes || []).map(a=>a.index));
-  const originalOutput = [...board.output];
-  const dy = op.dy ?? (Math.max(...nodes.map(n=>n.y+n.h))-Math.min(...nodes.map(n=>n.y))+2);
-  for (const original of nodes) {
-    const copy = structuredClone(original);
-    copy.id = identities('n');
-    copy.x += op.dx ?? 0;
-    copy.y += dy;
-    for (const axis of copy.axes || []) {
-      if (!map.has(axis.index)) {
-        const index = structuredClone(find(board.indices,axis.index,'index'));
-        index.id = identities('i');
-        board.indices.push(index);
-        map.set(axis.index,index.id);
-      }
-      axis.index = map.get(axis.index);
-      axis.id = identities('a');
+function extractSelection(board, ids) {
+  const nodes = selection(board, ids);
+  const included = new Set(nodes);
+  const used = new Set(nodes.flatMap(n => n.axes || []).map(a => a.index));
+  const kinds = new Set(nodes.map(n => n.kind));
+  const output = new Set(board.output.filter(id => used.has(id)));
+  for (const node of board.nodes) {
+    if (included.has(node)) continue;
+    for (const axis of node.axes || []) if (used.has(axis.index)) output.add(axis.index);
+  }
+  const fragment = structuredClone({schemaVersion:1, grid:board.grid, nodes,
+    indices:board.indices.filter(index => used.has(index.id)), output:[...output],
+    notations:board.notations.filter(n => kinds.has(n.id))});
+  // Fused axes remember where their factors used to sit in the output. Project
+  // those positions onto the copied subset so an unfuse can restore its order.
+  function projectFactors(axis, sourceOrder, selectedOutput) {
+    if (!Array.isArray(axis.factors)) return;
+    const restored = sourceOrder.filter(id => id !== axis.index);
+    const keep = new Set(selectedOutput);
+    for (const factor of [...axis.factors].sort((a,b)=>a.outputPosition-b.outputPosition)) {
+      restored.splice(factor.outputPosition,0,factor.index.id);
+      keep.add(factor.index.id);
     }
+    const subset = restored.filter(id=>keep.has(id));
+    for (const factor of axis.factors) {
+      factor.outputPosition = subset.indexOf(factor.index.id);
+      projectFactors(factor.axis,restored,keep);
+    }
+  }
+  for (const axis of allAxes(fragment)) projectFactors(axis,board.output,output);
+  return fragment;
+}
+
+function pasteNodes(board, fragment, dx, dy) {
+  validateCore(fragment);
+  assert(fragment.nodes.length > 0, 'The copied selection is empty.');
+  const occupied = new Set([...board.nodes,...allAxes(board),...board.indices,...board.notations].map(n => n.id));
+  const kinds = new Map();
+  for (const notation of fragment.notations) {
+    let id = notation.id, suffix = 1;
+    while (occupied.has(id)) {
+      const existing = board.notations.find(n => n.id === id);
+      if (isDeepStrictEqual(existing,{...notation,id})) break;
+      id = notation.id + '-' + (++suffix);
+    }
+    if (!occupied.has(id)) board.notations.push({...structuredClone(notation),id});
+    occupied.add(id);
+    kinds.set(notation.id,id);
+  }
+  if (dx === undefined && dy === undefined) {
+    const positions = new Set(board.nodes.map(n => n.x + ',' + n.y));
+    dx = dy = 0;
+    while (fragment.nodes.some(n => positions.has((n.x+dx) + ',' + (n.y+dy)))) { dx++; dy++; }
+  }
+  const indices = new Map();
+  for (const index of fragment.indices) {
+    const id = identities('i');
+    indices.set(index.id,id);
+    board.indices.push({...structuredClone(index),id});
+  }
+  function rekeyAxis(axis, index) {
+    axis.id = identities('a');
+    axis.index = index;
+    if (!Array.isArray(axis.factors)) return;
+    for (const factor of axis.factors) {
+      factor.outputPosition += board.output.length;
+      factor.index.id = identities('i');
+      rekeyAxis(factor.axis,factor.index.id);
+    }
+  }
+  for (const node of fragment.nodes) {
+    const copy = structuredClone(node);
+    copy.id = identities('n');
+    copy.kind = kinds.get(node.kind) || node.kind;
+    copy.x += dx ?? 0;
+    copy.y += dy ?? 0;
+    for (const axis of copy.axes || []) rekeyAxis(axis,indices.get(axis.index));
     board.nodes.push(copy);
   }
-  for (const id of new Set([...originalOutput,...boundary])) if (map.has(id)) board.output.push(map.get(id));
+  board.output.push(...fragment.output.map(id => indices.get(id)));
+}
+
+function cloneNodes(board, op) {
+  const fragment = extractSelection(board,op.ids);
+  const top = Math.min(...fragment.nodes.map(n => n.y));
+  const bottom = Math.max(...fragment.nodes.map(n => n.y+n.h));
+  pasteNodes(board,fragment,op.dx ?? 0,op.dy ?? bottom-top+2);
 }
 
 function connect(board, op) {
@@ -317,6 +391,36 @@ function connect(board, op) {
   b.index = a.index;
   board.output = board.output.filter(id => id !== old && (op.retain || id !== a.index));
   cleanIndices(board);
+}
+
+function connectEdges(board, op) {
+  const axes = allAxes(board);
+  function endpoint(spec) {
+    assert(record(spec) && SIDES.includes(spec.side), 'Choose a tensor edge.');
+    const node = tensor(board,spec.node);
+    const onSide = node.axes.filter(a => a.side === spec.side && board.output.includes(a.index)
+      && axes.filter(other => other.index === a.index).length === 1);
+    if (spec.axis) assert(onSide.some(a => a.id === spec.axis), 'The selected leg is no longer open on this edge.');
+    return {node, side:spec.side, available:spec.axis ? onSide.filter(a => a.id === spec.axis) : onSide};
+  }
+  const a = endpoint(op.from), b = endpoint(op.to);
+  const dim = axis => find(board.indices,axis.index,'index').dim;
+  let left = a.available[0], right = b.available.find(axis => axis !== left);
+  if (a.node === b.node && a.side === b.side && (!op.from.axis || !op.to.axis)) {
+    throw new Error('Choose another edge or two distinct open legs to create a trace.');
+  }
+  if (left && right) {
+    for (const candidate of a.available) {
+      const match = b.available.find(axis => axis !== candidate && dim(axis) === dim(candidate));
+      if (match) { left = candidate; right = match; break; }
+    }
+  }
+  assert(!op.to.axis || right, 'Choose two distinct open legs.');
+  const dimension = left ? dim(left) : right ? dim(right) : 2;
+  const preserveTarget = !left && !!right;
+  left ??= leg(board,a.node,a.side,dimension);
+  right ??= leg(board,b.node,b.side,dimension);
+  connect(board,preserveTarget ? {a:right.id,b:left.id} : {a:left.id,b:right.id});
 }
 
 function joinIndex(board, op) {
@@ -338,12 +442,12 @@ function split(board, op) {
   const left = new Set(op.left);
   assert(left.size === op.left.length && op.left.every(id=>node.axes.some(a=>a.id===id)), 'The split partition contains unknown or duplicate axes.');
   const dim = op.dim ?? 'χ';
-  const first = addNode(board,{label:op.method==='qr'?'Q':'U', x:node.x, y:node.y, axes:node.axes.filter(axis=>left.has(axis.id))});
+  const first = addNode(board,{label:op.method==='qr'?'Q':'U', notation:'isometry', x:node.x, y:node.y, axes:node.axes.filter(axis=>left.has(axis.id))});
   const last = addNode(board,{label:op.method==='qr'?'R':'V†', x:node.x+(op.method==='qr'?5:10), y:node.y, axes:node.axes.filter(axis=>!left.has(axis.id))});
   board.nodes = board.nodes.filter(n=>n!==node);
   if (op.method==='qr') bond(board,first,'right',last,'left',dim);
   else {
-    const sigma = addNode(board,{label:'Σ',x:node.x+5,y:node.y});
+    const sigma = addNode(board,{label:'Σ',notation:'spectrum',x:node.x+5,y:node.y});
     bond(board,first,'right',sigma,'left',dim);
     bond(board,sigma,'right',last,'left',dim);
   }
@@ -394,11 +498,12 @@ function sequence(board, op) {
   const seq = find(board.sequences || [],op.id,'sequence');
   const canvas = canvasState(board);
   const current = seq.frames[seq.position];
-  const atCheckpoint = isDeepStrictEqual(canvas,current.state);
+  const atCheckpoint = isDeepStrictEqual(canvas,canvasState(current.state));
   if (op.op === 'seekSequence') {
     assert(Number.isInteger(op.step) && op.step >= 0 && op.step < seq.frames.length,'Choose an existing sequence step.');
-    const savedCanvas = atCheckpoint || board.sequences.some(other => isDeepStrictEqual(canvas,other.frames[other.position].state));
+    const savedCanvas = atCheckpoint || board.sequences.some(other => isDeepStrictEqual(canvas,canvasState(other.frames[other.position].state)));
     assert(savedCanvas,'The canvas has edits since its last checkpoint. Save a new step or undo those edits before playback.');
+    delete board.tensorShape;
     Object.assign(board,structuredClone(seq.frames[op.step].state));
     seq.position = op.step;
     return;
@@ -414,7 +519,7 @@ function sequence(board, op) {
     }
   }
   const state = canvasState(board);
-  assert(!isDeepStrictEqual(state,current.state),'Edit the canvas before adding a step.');
+  assert(!isDeepStrictEqual(state,canvasState(current.state)),'Edit the canvas before adding a step.');
   seq.frames.push({label:op.label ?? 'Step ' + seq.frames.length, state:structuredClone(state)});
   seq.position = seq.frames.length-1;
 }
@@ -426,15 +531,37 @@ function run(board, op) {
   switch (op.op) {
     case 'add': addNode(board,op); break;
     case 'template': template(board,op.template,op.x ?? 2,op.y ?? (board.nodes.length ? Math.max(...board.nodes.map(n=>n.y+n.h))+3 : 2)); break;
+    case 'primitive': {
+      assert(Object.hasOwn(primitives, op.name), 'Choose a standard tensor component.');
+      const p = primitives[op.name];
+      const node = addNode(board, {kind:'tensor', notation:p.role, label:op.label ?? p.symbol,
+        id:op.id, x:op.x, y:op.y, w:p.size[0], h:p.size[1]});
+      for (const side of p.sides) leg(board,node,side,op.dim ?? 2);
+      break;
+    }
     case 'move': Object.assign(findNode(board,op.id),{x:op.x,y:op.y}); break;
     case 'update': {
       assert(record(op.changes) && Object.keys(op.changes).every(key=>editable.has(key)), 'Update accepts presentation, source, and content fields only.');
       Object.assign(findNode(board,op.id),structuredClone(op.changes)); break;
     }
     case 'grid': board.grid = op.size; break;
+    case 'tensorShape':
+      assert(['square','round'].includes(op.shape), 'Choose square or round tensor outlines.');
+      board.tensorShape = op.shape;
+      break;
     case 'leg': leg(board,tensor(board,op.id),op.side,op.dim); break;
+    case 'connectEdges': connectEdges(board,op); break;
+    case 'setDimension': {
+      const index = find(board.indices,op.index,'index');
+      assert(op.expected === undefined || index.dim === op.expected,'The index dimension changed. Edit its current value.');
+      assert(dimension(op.dim),'Use a positive integer or a symbolic dimension.');
+      assert(index.dim === op.dim || !allAxes(board).some(a=>a.index===op.index && a.factors), 'Unfuse this index before changing its dimension.');
+      index.dim = op.dim;
+      break;
+    }
     case 'delete': remove(board,op.ids); break;
     case 'clone': cloneNodes(board,op); break;
+    case 'paste': pasteNodes(board,op.fragment,op.dx,op.dy); break;
     case 'contract': contract(board,op); break;
     case 'connect': connect(board,op); break;
     case 'joinIndex': joinIndex(board,op); break;
@@ -481,4 +608,4 @@ function apply(board, operations) {
   return next;
 }
 
-module.exports = {createBoard, validate, apply, TEMPLATES};
+module.exports = {createBoard, validate, apply, TEMPLATES, extractSelection};

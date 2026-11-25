@@ -4,9 +4,10 @@ const vscode = require('vscode');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const {apply, createBoard, validate} = require('./model');
+const {apply, createBoard, validate, extractSelection} = require('./model');
 const {workspaceFile, plotTable} = require('./host-data');
 const {exportSvg} = require('./export-svg');
+const {connectClaude, installServer} = require('./claude-setup');
 
 const viewType = 'axonquill.board';
 const encode = board => JSON.stringify(board, null, 2) + '\n';
@@ -100,10 +101,15 @@ async function webviewHtml(context, view) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${view.cspSource} data:; font-src ${view.cspSource}; style-src ${view.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'">
     <link rel="stylesheet" href="${asset('vendor/katex/katex.min.css')}"><link rel="stylesheet" href="${asset('editor.css')}"><title>Axonquill</title></head>
-    <body>${fragment}<script nonce="${nonce}" src="${asset('vendor/katex/katex.min.js')}"></script><script nonce="${nonce}" src="${asset('geometry.js')}"></script><script nonce="${nonce}" src="${asset('editor.js')}"></script></body></html>`;
+    <body>${fragment}<script nonce="${nonce}" src="${asset('vendor/notes.js')}"></script><script nonce="${nonce}" src="${asset('vendor/icons.js')}"></script><script nonce="${nonce}" src="${asset('notation.js')}"></script><script nonce="${nonce}" src="${asset('geometry.js')}"></script><script nonce="${nonce}" src="${asset('editor.js')}"></script></body></html>`;
 }
 
 function activate(context) {
+  const documentIds = new WeakMap();
+  function documentId(doc) {
+    if (!documentIds.has(doc)) documentIds.set(doc, crypto.randomUUID());
+    return documentIds.get(doc);
+  }
   const sessions = new Set();
   const pending = new Map();
   let last;
@@ -122,15 +128,17 @@ function activate(context) {
     return vscode.workspace.openTextDocument(target);
   }
 
-  function applyOperations(doc, revision, operations) {
+  function applyOperations(doc, revision, operations, expectedDocumentId) {
     const key = doc.uri.toString();
     const next = (pending.get(key) || Promise.resolve()).then(async () => {
-      if (doc.version !== revision) throw new Error('The board changed. Review its current state and retry.');
+      if (doc.isClosed || doc.version !== revision || (expectedDocumentId !== undefined && expectedDocumentId !== documentId(doc))) {
+        throw new Error('The board changed. Review its current state and retry.');
+      }
       const board = apply(readBoard(doc), operations);
       const edit = new vscode.WorkspaceEdit();
       edit.replace(doc.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), encode(board));
       if (!await vscode.workspace.applyEdit(edit)) throw new Error('VS Code could not apply the edit. Reopen the board and retry.');
-      return {uri:key, revision:doc.version, board};
+      return {uri:key, documentId:documentId(doc), revision:doc.version, board};
     });
     const settled = next.catch(() => {});
     pending.set(key, settled);
@@ -166,6 +174,34 @@ function activate(context) {
 
   const provider = {
     async resolveCustomTextEditor(doc, panel) {
+      let clipboardQueue = Promise.resolve();
+      async function editClipboard(msg) {
+        if (!panel.active || doc.isClosed || doc.version !== msg.revision) {
+          throw new Error('The board changed. Select the objects and retry.');
+        }
+        const board = readBoard(doc);
+        if (msg.type === 'paste') {
+          let payload;
+          const contents = await vscode.env.clipboard.readText();
+          try { payload = JSON.parse(contents); } catch { /* Ordinary text can stay on the clipboard. */ }
+          if (payload?.type !== 'axonquill.selection' || payload.version !== 1) {
+            throw new Error('Copy one or more Axonquill objects before pasting onto the canvas.');
+          }
+          const next = await applyOperations(doc,msg.revision,[{op:'paste',fragment:payload.board}]);
+          const existing = new Set(board.nodes.map(n => n.id));
+          const ids = next.board.nodes.filter(n => !existing.has(n.id)).map(n => n.id);
+          await pushState(session);
+          await panel.webview.postMessage({type:'pasted',ids});
+          return;
+        }
+        const fragment = extractSelection(board,msg.ids);
+        const payload = JSON.stringify({type:'axonquill.selection',version:1,board:fragment});
+        await vscode.env.clipboard.writeText(payload);
+        if (msg.type === 'cut') await applyOperations(doc,msg.revision,[{op:'delete',ids:msg.ids}]);
+        const count = fragment.nodes.length;
+        await panel.webview.postMessage({type:'notice',message:(msg.type==='cut'?'Cut ':'Copied ')+count+
+          (count===1?' object.':' objects.')});
+      }
       const session = {doc,panel,ids:[]};
       sessions.add(session);
       last = session;
@@ -184,6 +220,13 @@ function activate(context) {
                 break;
               }
               case 'apply': await applyOperations(doc,msg.revision,msg.operations); break;
+              case 'copy': case 'cut': case 'paste': {
+                const task = clipboardQueue.then(() => editClipboard(msg));
+                clipboardQueue = task.catch(() => {});
+                await task;
+                break;
+              }
+              case 'save': await doc.save(); break;
               case 'undo': case 'redo':
                 if (panel.active) await vscode.commands.executeCommand(msg.type);
                 break;
@@ -230,14 +273,15 @@ function activate(context) {
   }
   async function getBoard(uri) {
     const doc = await documentFor(uri);
-    return {uri:doc.uri.toString(),revision:doc.version,board:readBoard(doc)};
+    return {uri:doc.uri.toString(),documentId:documentId(doc),revision:doc.version,board:readBoard(doc)};
   }
   async function getSelection(uri) {
     const state = await getBoard(uri);
     const ids = sessionFor(uri)?.ids || [];
-    return {uri:state.uri,revision:state.revision,ids:[...ids],nodes:state.board.nodes.filter(n => ids.includes(n.id))};
+    return {uri:state.uri,documentId:state.documentId,revision:state.revision,ids:[...ids],nodes:state.board.nodes.filter(n => ids.includes(n.id))};
   }
   const commands = {newBoard:() => createFile(createBoard(),'Untitled.board.json'),getBoard,getSelection,
+    connectClaude:() => connectClaude(vscode, context),
     openExample:async () => {
       const board = JSON.parse(await fs.readFile(path.join(context.extensionPath,'examples','contraction.board.json'),'utf8'));
       validate(board);
@@ -247,7 +291,7 @@ function activate(context) {
       if (!args || !Array.isArray(args.operations) || !Number.isInteger(args.expectedRevision)) {
         throw new Error('Supply {uri, expectedRevision, operations}. Read the current revision with axonquill.getBoard.');
       }
-      return applyOperations(await documentFor(args.uri), args.expectedRevision, args.operations);
+      return applyOperations(await documentFor(args.uri), args.expectedRevision, args.operations, args.expectedDocumentId);
     },
     openJson:async uri => openJson(await documentFor(uri)),
     exportSvg:async uri => saveSvg(await documentFor(uri))};
@@ -256,6 +300,9 @@ function activate(context) {
     context.subscriptions.push(vscode.commands.registerCommand('axonquill.' + id,command));
   }
   require('./agent-tools').register(vscode, context);
+  if (context.globalState.get('nativeServerInstalled')) {
+    installServer(context).catch(error => vscode.window.showWarningMessage('Could not update the native MCP server: ' + error.message));
+  }
   return commands;
 }
 

@@ -1,7 +1,8 @@
 'use strict';
 
+const {appearance} = require('./media/notation');
 const {validate} = require('./model');
-const {ports,outline} = require('./media/geometry');
+const {ports,outline,routeIndex,dimensionText} = require('./media/geometry');
 
 const xml = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"']/g, ch =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[ch]);
@@ -9,51 +10,18 @@ const position = p => p.x + ' ' + p.y;
 const path = d => '<path d="' + d + '"/>';
 const dot = (p,r) => '<circle cx="'+p.x+'" cy="'+p.y+'" r="'+r+'" fill="#216b67"/>';
 
-function loop(a,b,grid) {
-  const n=a.n, gap=grid*.7;
-  const left=n.x*grid-gap, right=(n.x+n.w)*grid+gap;
-  const top=n.y*grid-gap, bottom=(n.y+n.h)*grid+gap;
-  const sides=['top','right','bottom','left'];
-  const corners=[{x:right,y:top},{x:right,y:bottom},{x:left,y:bottom},{x:left,y:top}];
-  function outside(p) {
-    return {x:p.dx<0?left:p.dx>0?right:p.x,y:p.dy<0?top:p.dy>0?bottom:p.y};
-  }
-  const points=[a,outside(a)];
-  for(let i=sides.indexOf(a.a.side);i!==sides.indexOf(b.a.side);i=(i+1)%4) points.push(corners[i]);
-  points.push(outside(b),b);
-  return points;
-}
-
 function wires(board,groups) {
   const result=[];
   const outputs=new Set(board.output);
   for (const index of board.indices) {
-    const ends=groups.get(index.id) || [];
-    const [a,b]=ends;
-    if (!a) continue;
-    let d='', junction;
-    const grid=board.grid;
-    if (!b) {
-      const end={x:a.x+a.dx*grid*.65,y:a.y+a.dy*grid*.65};
-      d=path('M'+position(a)+'L'+position(end))+dot(end,2.8);
-    } else if (ends.length===2 && a.n===b.n) {
-      const points=loop(a,b,grid);
-      d=path('M'+points.map(position).join('L'));
-      if(outputs.has(index.id)) junction=points[1];
-    } else if (ends.length===2) {
-      const stub=grid*.65;
-      const c1={x:a.x+a.dx*stub,y:a.y+a.dy*stub},c2={x:b.x+b.dx*stub,y:b.y+b.dy*stub};
-      d=path('M'+position(a)+'C'+[c1,c2,b].map(position).join(' '));
-      if(outputs.has(index.id)) junction={x:(a.x+3*c1.x+3*c2.x+b.x)/8,y:(a.y+3*c1.y+3*c2.y+b.y)/8};
-    } else {
-      junction={x:0,y:0};
-      for(const end of ends){junction.x+=end.x/ends.length;junction.y+=end.y/ends.length;}
-      d=ends.map(end=>path('M'+position(end)+'L'+position(junction))).join('');
-    }
-    if(junction) {
-      d+=dot(junction,3);
-      if(outputs.has(index.id)) d+=path('M'+position(junction)+'v-'+grid*.5);
-    }
+    const ends=groups.get(index.id);
+    if (!ends?.length) continue;
+    const {paths,junction,openEnd,label}=routeIndex(ends,board.grid,outputs.has(index.id));
+    let d=paths.map(path).join('');
+    if (junction) d+=dot(junction,3.5);
+    if (openEnd) d+=dot(openEnd,2.8);
+    d+='<text x="'+label.x+'" y="'+label.y+'" text-anchor="'+label.anchor+'" font-family="system-ui,sans-serif" font-size="11" fill="#285755" stroke="none">'+
+      xml(dimensionText(index.id,index.dim,openEnd))+'</text>';
     result.push('<g><title>'+xml(index.id+' · dimension '+index.dim)+'</title>'+d+'</g>');
   }
   return result.join('');
@@ -88,7 +56,7 @@ function chart(node,x,y,w,h) {
 
 function content(node,x,y,w,h) {
   if (Array.isArray(node.axes)) {
-    return printText(node.label,x+w/2,y+h/2+4,w-4,Math.max(6,Math.min(16,h*.5,(w-4)/(Math.max(1,node.label.length)*.6))),true);
+    return printText(node.label,x+w/2,y+h/2+4-(node.notation==='identity'?9:0),w-4,Math.max(6,Math.min(16,h*.5,(w-4)/(Math.max(1,node.label.length)*.6))),true);
   }
   const pad=Math.min(9,w*.09,h*.12),size=Math.max(5,Math.min(14,h*.2)),width=w-2*pad;
   const label=printText(node.label,x+pad,y+pad+size,width,size);
@@ -117,14 +85,15 @@ function exportSvg(board,title='Scientific board') {
   const groups=new Map(), nodes=[];
   let xmin=Infinity,ymin=Infinity,xmax=-Infinity,ymax=-Infinity;
   for (const n of board.nodes) {
-    const shape=shapes.get(n.kind)||n.shape||'rect',x=n.x*g,y=n.y*g,w=n.w*g,h=n.h*g;
+    const style=appearance(n,shapes.get(n.kind),board.tensorShape);
+    const shape=style.shape,x=n.x*g,y=n.y*g,w=n.w*g,h=n.h*g;
     xmin=Math.min(xmin,x);ymin=Math.min(ymin,y);xmax=Math.max(xmax,x+w);ymax=Math.max(ymax,y+h);
     for (const p of ports(n,shape,g)) {
       if(!groups.has(p.a.index)) groups.set(p.a.index,[]);
       groups.get(p.a.index).push(p);
     }
     const title=[n.label,n.text,n.path,n.symbol].filter(Boolean).join(' · ');
-    nodes.push('<g><title>'+xml(title)+'</title><g fill="'+(n.axes?'#e0efeb':'#ffffff')+'" stroke="#285755" stroke-width="1.5">'+
+    nodes.push('<g><title>'+xml(title)+'</title><g fill="'+(n.axes?style.light[0]:'#ffffff')+'" stroke="'+(n.axes?style.light[1]:'#285755')+'" stroke-width="1.5">'+
       shapeBody(shape,x,y,w,h)+'</g>'+content(n,x,y,w,h)+'</g>');
   }
   if (!board.nodes.length) {xmin=0;ymin=0;xmax=g*4;ymax=g*3;}

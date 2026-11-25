@@ -10,9 +10,11 @@
       ><strong>Axonquill</strong>
     </div>
     <span class="divider"></span><span id="filename">Scientific board</span>
-    <button id="source" class="quiet" title="Board actions" aria-label="Board actions">
-      <span data-icon="more"></span><span class="wide">Board actions</span>
-    </button>
+    <div class="board-tools" role="group" aria-label="Board actions">
+      <button id="sequence" title="Operation sequences" aria-label="Operation sequences" disabled><span data-icon="sequence"></span><span class="wide">Sequences</span></button>
+      <button id="export" title="Export SVG" aria-label="Export SVG" disabled><span data-icon="export"></span><span class="wide">Export SVG</span></button>
+      <button id="source" title="Open board JSON" aria-label="Open board JSON"><span data-icon="code"></span><span class="wide">JSON</span></button>
+    </div>
   </header>
   <div class="tools" aria-label="Board tools">
     <button class="primary" id="insert">
@@ -29,8 +31,9 @@
     <button class="square" id="undo" aria-label="Undo" title="Undo"><span data-icon="undo"></span></button>
     <button class="square" id="redo" aria-label="Redo" title="Redo"><span data-icon="redo"></span></button>
     <div class="spacer"></div>
-    <button id="grid" title="Configure snap grid">
-      <span data-icon="grid"></span><span id="gridValue">32 px</span>
+    <button id="dimensions" class="square" title="Show index dimensions" aria-label="Show index dimensions" aria-pressed="true"><span data-icon="dimensions"></span></button>
+    <button id="grid" title="Canvas settings: snap grid and tensor shape" aria-label="Canvas settings">
+      <span data-icon="grid"></span><span class="wide">Canvas</span><span id="gridValue">32 px</span>
     </button>
     <button class="square" id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
       <span data-icon="help"></span>
@@ -48,11 +51,12 @@
         </defs>
         <rect width="100%" height="100%" fill="url(#dots)" />
         <g id="world"></g>
+        <rect id="marquee" aria-hidden="true" hidden />
       </svg>
       <div id="empty" hidden>
         <span class="empty-mark" data-icon="network"></span>
         <h1>Start your board</h1>
-        <p>Insert a network, equation, or note.</p>
+        <p>Insert a network or add a note with Markdown and LaTeX.</p>
         <button id="first" class="primary">Insert an object</button>
       </div>
       <div id="invalid" role="alert" hidden>
@@ -60,10 +64,11 @@
         <p id="invalidReason"></p>
         <button class="primary" id="repair">Open board JSON</button>
       </div>
+      <div id="notice" role="status" aria-live="polite"></div>
       <div id="zoomtools">
-        <button class="square" id="out" title="Zoom out" aria-label="Zoom out">−</button
+        <button class="square" id="out" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button
         ><button id="zoom" title="Reset zoom">100%</button
-        ><button class="square" id="in" title="Zoom in" aria-label="Zoom in">+</button
+        ><button class="square" id="in" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button
         ><span class="divider"></span
         ><button class="square" id="fit" title="Fit board (F)" aria-label="Fit board">
           <span data-icon="fit"></span>
@@ -72,7 +77,7 @@
     </section>
     <aside id="inspector" aria-label="Selection properties" hidden></aside>
   </main>
-  <footer><span id="count"></span><span id="notice" role="status" aria-live="polite"></span></footer>
+  <div id="objectMenu" role="menu" hidden></div>
   <dialog id="popup" aria-labelledby="popupTitle">
     <div class="dialoghead">
       <h2 id="popupTitle"></h2>
