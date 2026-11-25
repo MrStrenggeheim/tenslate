@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "grid": 32,
+  "nodes": [
+    {
+      "id": "basis", "kind": "isometry", "label": "W",
+      "x": 2, "y": 3, "w": 3, "h": 3,
+      "axes": [
+        {"id": "w-left", "index": "physical", "side": "left"},
+        {"id": "w-right", "index": "bond", "side": "right"}
+      ]
+    },
+    {
+      "id": "amplitude", "kind": "tensor", "label": "A",
+      "x": 9, "y": 3, "w": 3, "h": 3,
+      "axes": [
+        {"id": "a-left", "index": "bond", "side": "left"},
+        {"id": "a-right", "index": "state", "side": "right"}
+      ]
+    },
+    {
+      "id": "expansion", "kind": "equation", "label": "Basis expansion",
+      "x": 2, "y": 8, "w": 10, "h": 3,
+      "text": "C_{ps}=\\sum_{k=1}^{4} W_{pk} A_{ks}"
+    },
+    {
+      "id": "metrics", "kind": "plot", "label": "Example residual",
+      "x": 15, "y": 3, "w": 9, "h": 8,
+      "path": "examples/metrics.csv", "xLabel": "Iteration", "yLabel": "Residual",
+      "points": [[0, 0.91], [1, 0.50], [2, 0.30], [3, 0.21], [4, 0.14], [5, 0.09]]
+    }
+  ],
+  "indices": [
+    {"id": "physical", "dim": 8},
+    {"id": "bond", "dim": 4},
+    {"id": "state", "dim": 3}
+  ],
+  "output": ["physical", "state"],
+  "notations": [
+    {"id": "isometry", "label": "Isometry", "shape": "triangle"}
+  ]
+}

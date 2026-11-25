@@ -1,0 +1,7 @@
+node_modules/
+vendor/
+media/vendor/
+.vscode-test/
+artifacts/
+*.vsix
+test-results/
