@@ -5,9 +5,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {apply, createBoard, validate, extractSelection} = require('./model');
-const {workspaceFile, plotTable} = require('./host-data');
+const {sourceFile, pickedSource, readPlotTable, plotSeries, refreshPlot} = require('./host-data');
 const {exportSvg} = require('./export-svg');
-const {connectClaude, installServer} = require('./claude-setup');
+const {registerClaude, installServer} = require('./claude-setup');
 
 const viewType = 'axonquill.board';
 const encode = board => JSON.stringify(board, null, 2) + '\n';
@@ -18,41 +18,46 @@ function readBoard(doc) {
   return board;
 }
 
-function rootFor(doc) {
-  const folder = vscode.workspace.getWorkspaceFolder(doc.uri);
-  if (!folder || !(folder.uri.scheme === 'file' || folder.uri.scheme === 'vscode-remote' && vscode.env.remoteName)) {
-    throw new Error('Open the project folder in VS Code to use local file references.');
+function sourceRoots(doc) {
+  if (!(doc.uri.scheme === 'file' || doc.uri.scheme === 'vscode-remote' && vscode.env.remoteName)) {
+    throw new Error('Open the board from disk to use file sources.');
   }
-  return folder.uri;
+  const directory = vscode.Uri.joinPath(doc.uri, '..');
+  const workspace = vscode.workspace.getWorkspaceFolder(doc.uri)?.uri;
+  return {directory, workspace};
 }
 
 async function pickFile(doc, label, filters) {
-  const root = rootFor(doc);
-  const files = await vscode.window.showOpenDialog({
-    defaultUri:root, openLabel:label, filters, canSelectMany:false,
-  });
-  if (!files?.length) return;
-  if (files[0].scheme !== root.scheme || files[0].authority !== root.authority) throw new Error('Choose a file in the same workspace.');
-  const relative = path.relative(root.fsPath, files[0].fsPath).split(path.sep).join('/');
-  const filename = await workspaceFile(root.fsPath, relative);
-  return {relative, filename};
+  const {directory, workspace} = sourceRoots(doc);
+  const [selected] = await vscode.window.showOpenDialog({
+    defaultUri:workspace ?? directory, openLabel:label, filters, canSelectMany:false,
+  }) ?? [];
+  if (!selected) return;
+  if (selected.scheme !== directory.scheme || selected.authority !== directory.authority) {
+    throw new Error('Choose a source file on the same filesystem as the board.');
+  }
+  return pickedSource({workspace:workspace?.fsPath,boardDirectory:directory.fsPath}, selected.fsPath);
 }
 
-async function pickPlot(doc) {
+async function pickPlot(doc, plot) {
   const file = await pickFile(doc, 'Import plot data', {'Plot data':['csv','json']});
   if (!file) return;
-  if ((await fs.stat(file.filename)).size > 4 * 1024 * 1024) throw new Error('Choose a data file smaller than 4 MiB.');
-  const {rows, columns} = plotTable(file.filename, await fs.readFile(file.filename, 'utf8'));
+  const table = await readPlotTable(file.filename);
+  const {columns} = table;
   let [x, y] = columns;
-  if (columns.length > 2) {
+  const previousX = columns.find(column => column.name === plot?.xColumn);
+  const previousY = columns.find(column => column.name === plot?.yColumn);
+  if (previousX && previousY && previousX !== previousY) {
+    [x, y] = [previousX, previousY];
+  } else if (columns.length > 2) {
     const items = columns.map(column => ({label:column.name, column}));
     x = (await vscode.window.showQuickPick(items, {title:'Choose the horizontal axis', ignoreFocusOut:true}))?.column;
     if (!x) return;
     y = (await vscode.window.showQuickPick(items.filter(item => item.column !== x), {title:'Choose the vertical axis', ignoreFocusOut:true}))?.column;
     if (!y) return;
   }
-  return {kind:'plot', path:file.relative, label:path.basename(file.relative), xLabel:x.name, yLabel:y.name,
-    points:rows.map(row => [Number(row[x.index]), Number(row[y.index])])};
+  return {...file.source, xLabel:plot?.xLabel ?? x.name, yLabel:plot?.yLabel ?? y.name,
+    ...plotSeries(table,x.name,y.name)};
 }
 
 async function pickCode(doc) {
@@ -60,18 +65,15 @@ async function pickCode(doc) {
   if (!file) return;
   const symbol = await vscode.window.showInputBox({title:'Link source file', prompt:'Symbol name (optional)', ignoreFocusOut:true});
   if (symbol === undefined) return;
-  return {kind:'code', label:symbol.trim() || path.basename(file.relative), path:file.relative, symbol:symbol.trim()};
+  return {...file.source, label:symbol.trim() || path.basename(file.source.path), symbol:symbol.trim()};
 }
 
-async function openCode(doc, id) {
-  const node = readBoard(doc).nodes.find(n => n.id === id && n.kind === 'code');
-  if (!node) throw new Error('Select a code reference first.');
-  const root = rootFor(doc);
-  const relative = node.path.replace(/\\/g,'/');
-  await workspaceFile(root.fsPath, relative);
-  const target = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root,...relative.split('/')));
+async function showSource(doc, node, filename) {
+  const uri = vscode.Uri.file(filename);
+  const target = await vscode.workspace.openTextDocument(doc.uri.scheme === 'file' ? uri :
+    doc.uri.with({path:uri.path,query:'',fragment:''}));
   let selection;
-  if (node.symbol) {
+  if (node.kind === 'code' && node.symbol) {
     const symbols = await vscode.commands.executeCommand('vscode.executeDocumentSymbolProvider', target.uri) || [];
     const matches = [];
     function visit(items) {
@@ -88,7 +90,7 @@ async function openCode(doc, id) {
     } else if (matches.length) selection = matches[0];
     else vscode.window.showInformationMessage('Opened ' + node.path + '. VS Code could not resolve the symbol ' + node.symbol + '.');
   }
-  if (!selection && node.line) selection = target.lineAt(Math.min(target.lineCount, node.line) - 1).range;
+  if (!selection && node.kind === 'code' && node.line) selection = target.lineAt(Math.min(target.lineCount, node.line) - 1).range;
   await vscode.window.showTextDocument(target, {viewColumn:vscode.ViewColumn.Beside, selection, preview:true});
 }
 
@@ -101,10 +103,28 @@ async function webviewHtml(context, view) {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${view.cspSource} data:; font-src ${view.cspSource}; style-src ${view.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'">
     <link rel="stylesheet" href="${asset('vendor/katex/katex.min.css')}"><link rel="stylesheet" href="${asset('editor.css')}"><title>Axonquill</title></head>
-    <body>${fragment}<script nonce="${nonce}" src="${asset('vendor/notes.js')}"></script><script nonce="${nonce}" src="${asset('vendor/icons.js')}"></script><script nonce="${nonce}" src="${asset('notation.js')}"></script><script nonce="${nonce}" src="${asset('geometry.js')}"></script><script nonce="${nonce}" src="${asset('editor.js')}"></script></body></html>`;
+    <body>${fragment}<script nonce="${nonce}" src="${asset('vendor/notes.js')}"></script><script nonce="${nonce}" src="${asset('vendor/icons.js')}"></script><script nonce="${nonce}" src="${asset('notation.js')}"></script><script nonce="${nonce}" src="${asset('geometry.js')}"></script><script nonce="${nonce}" src="${asset('circuit.js')}"></script><script nonce="${nonce}" src="${asset('circuit-editor.js')}"></script><script nonce="${nonce}" src="${asset('editor.js')}"></script></body></html>`;
 }
 
 function activate(context) {
+  const claude = registerClaude(vscode,context);
+  function sourceGrant(doc, filename) {
+    const key = JSON.stringify([doc.uri.toString(),filename]);
+    return 'sourceGrant:' + crypto.createHash('sha256').update(key).digest('hex');
+  }
+  function resolveSource(doc, node) {
+    const {directory, workspace} = sourceRoots(doc);
+    return sourceFile({workspace:workspace?.fsPath,boardDirectory:directory.fsPath,
+      isApproved:filename => context.globalState.get(sourceGrant(doc,filename)) === true}, node);
+  }
+  async function openSource(doc, id, kind) {
+    const node = readBoard(doc).nodes.find(node => node.id === id && node.kind === kind);
+    if (!node) throw new Error(kind === 'code' ? 'Select a code reference first.' : 'Select a plot first.');
+    await showSource(doc,node,await resolveSource(doc,node));
+  }
+  async function reloadPlot(doc, plot, xColumn, yColumn) {
+    return refreshPlot(await resolveSource(doc,plot),plot,xColumn,yColumn);
+  }
   const documentIds = new WeakMap();
   function documentId(doc) {
     if (!documentIds.has(doc)) documentIds.set(doc, crypto.randomUUID());
@@ -112,6 +132,7 @@ function activate(context) {
   }
   const sessions = new Set();
   const pending = new Map();
+  const jsonDrafts = new WeakSet();
   let last;
 
   function sessionFor(uri) {
@@ -128,23 +149,89 @@ function activate(context) {
     return vscode.workspace.openTextDocument(target);
   }
 
-  function applyOperations(doc, revision, operations, expectedDocumentId) {
+  async function saveBoard(doc, verifyClean = false) {
+    if (doc.isClosed) return false;
+    let message = 'Could not save ' + path.basename(doc.uri.path) + '. Changes are still in the editor.';
+    try {
+      if (doc.isDirty) {
+        if (await doc.save()) return true;
+      } else if (!verifyClean) {
+        return true;
+      } else {
+        const version = doc.version;
+        const text = doc.getText();
+        const readSaved = async () => Buffer.from(await vscode.workspace.fs.readFile(doc.uri)).toString('utf8').replace(/^\uFEFF/,'');
+        if (await readSaved() === text) return true;
+        if (doc.version !== version) return false;
+        const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+        // Native Save forces an actual save even when undo/redo leaves the model marked clean.
+        if (input instanceof vscode.TabInputCustom && input.viewType === viewType &&
+            input.uri.toString() === doc.uri.toString()) {
+          await vscode.commands.executeCommand('workbench.action.files.save');
+          if (await readSaved() === doc.getText()) return true;
+        }
+      }
+    } catch (error) {
+      message += ' ' + error.message;
+    }
+    void vscode.window.showWarningMessage(message, 'Retry save').then(choice => {
+      if (choice === 'Retry save' && !jsonDrafts.has(doc)) return saveBoard(doc,verifyClean);
+    });
+    return false;
+  }
+
+  function requireCanvasEdit(doc) {
+    if (doc.isDirty && jsonDrafts.has(doc)) {
+      throw new Error('Save or discard the edits in the board’s JSON tab before changing the canvas.');
+    }
+  }
+
+  function requireRevision(doc, revision, expectedDocumentId) {
+    if (doc.isClosed || doc.version !== revision || (expectedDocumentId !== undefined && expectedDocumentId !== documentId(doc))) {
+      throw new Error('The board changed. Review its current state and retry.');
+    }
+    requireCanvasEdit(doc);
+  }
+
+  function applyOperations(doc, revision, operations, expectedDocumentId, pickedFile) {
     const key = doc.uri.toString();
     const next = (pending.get(key) || Promise.resolve()).then(async () => {
-      if (doc.isClosed || doc.version !== revision || (expectedDocumentId !== undefined && expectedDocumentId !== documentId(doc))) {
-        throw new Error('The board changed. Review its current state and retry.');
-      }
+      requireRevision(doc,revision,expectedDocumentId);
       const board = apply(readBoard(doc), operations);
+      if (pickedFile?.pathBase === 'absolute') {
+        await context.globalState.update(sourceGrant(doc,pickedFile.path),true);
+        requireRevision(doc,revision,expectedDocumentId);
+      }
       const edit = new vscode.WorkspaceEdit();
       edit.replace(doc.uri, new vscode.Range(doc.positionAt(0), doc.positionAt(doc.getText().length)), encode(board));
       if (!await vscode.workspace.applyEdit(edit)) throw new Error('VS Code could not apply the edit. Reopen the board and retry.');
-      return {uri:key, documentId:documentId(doc), revision:doc.version, board};
+      const result = {uri:key, documentId:documentId(doc), revision:doc.version, board};
+      const saved = await saveBoard(doc);
+      return {...result,saved};
     });
     const settled = next.catch(() => {});
     pending.set(key, settled);
     settled.then(() => { if (pending.get(key) === settled) pending.delete(key); });
     return next;
   }
+
+  context.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event => {
+    const doc = event.document;
+    if (!event.contentChanges.length || !doc.uri.path.endsWith('.board.json')) return;
+    if (vscode.window.activeTextEditor?.document === doc && !pending.has(doc.uri.toString())) {
+      jsonDrafts.add(doc);
+      return;
+    }
+    if (![...sessions].some(session => session.doc === doc && (session.panel.active || event.reason !== undefined))) return;
+    // Undoing a WorkspaceEdit can arrive without a reason, so track changes to the active board.
+    const version = doc.version;
+    setTimeout(() => {
+      if (doc.version !== version || jsonDrafts.has(doc) || pending.has(doc.uri.toString())) return;
+      try { readBoard(doc); } catch { return; }
+      void saveBoard(doc,true);
+    }, 120);
+  }));
+  context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(doc => { jsonDrafts.delete(doc); }));
 
   function pushState(session) {
     const {doc, panel} = session;
@@ -159,6 +246,19 @@ function activate(context) {
   }
 
   async function openJson(doc) {
+    const key = doc.uri.toString();
+    while (pending.has(key)) await pending.get(key);
+    const existing = vscode.window.tabGroups.all.find(group => group.tabs.some(tab =>
+      tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === key
+    ));
+    if (existing) {
+      await vscode.window.showTextDocument(doc, existing.viewColumn);
+      return;
+    }
+    await saveBoard(doc);
+    if (doc.isClosed || doc.isDirty) {
+      throw new Error('The board could not be saved. Your changes are still in the editor. Save the board before opening JSON.');
+    }
     await vscode.commands.executeCommand('vscode.openWith', doc.uri, 'default', vscode.ViewColumn.Beside);
   }
 
@@ -202,7 +302,7 @@ function activate(context) {
         await panel.webview.postMessage({type:'notice',message:(msg.type==='cut'?'Cut ':'Copied ')+count+
           (count===1?' object.':' objects.')});
       }
-      const session = {doc,panel,ids:[]};
+      const session = {doc,panel,ids:[],viewRequests:new Map()};
       sessions.add(session);
       last = session;
       panel.webview.options = {enableScripts:true, localResourceRoots:[vscode.Uri.joinPath(context.extensionUri,'media')]};
@@ -214,9 +314,11 @@ function activate(context) {
             if (!msg || typeof msg !== 'object') return;
             switch (msg.type) {
               case 'ready': await pushState(session); break;
+              case 'agentViewResult': session.viewRequests.get(msg.requestId)?.(msg.view); break;
               case 'selection': {
                 const ids = new Set(Array.isArray(msg.ids) ? msg.ids : []);
                 session.ids = readBoard(doc).nodes.filter(node => ids.has(node.id)).map(node => node.id);
+                session.index = msg.index;
                 break;
               }
               case 'apply': await applyOperations(doc,msg.revision,msg.operations); break;
@@ -228,9 +330,11 @@ function activate(context) {
               }
               case 'save': await doc.save(); break;
               case 'undo': case 'redo':
+                requireCanvasEdit(doc);
                 if (panel.active) await vscode.commands.executeCommand(msg.type);
                 break;
-              case 'openCode': await openCode(doc,msg.id); break;
+              case 'openCode': await openSource(doc,msg.id,'code'); break;
+              case 'openPlotSource': await openSource(doc,msg.id,'plot'); break;
               case 'editJson': await openJson(doc); break;
               case 'exportSvg': {
                 const target=await saveSvg(doc);
@@ -239,8 +343,33 @@ function activate(context) {
               }
               case 'importPlot': case 'addCode': {
                 const revision = msg.revision ?? doc.version;
-                const fields = msg.type === 'importPlot' ? await pickPlot(doc) : await pickCode(doc);
-                if (fields) await applyOperations(doc,revision,[{op:'add',x:msg.x ?? 2,y:msg.y ?? 2,...fields}]);
+                requireRevision(doc,revision);
+                const kind = msg.type === 'importPlot' ? 'plot' : 'code';
+                const fields = kind === 'plot' ? await pickPlot(doc) : await pickCode(doc);
+                if (fields) {
+                  const label = fields.label ?? path.basename(fields.path);
+                  await applyOperations(doc,revision,[{op:'add',kind,x:msg.x ?? 2,y:msg.y ?? 2,...fields,label}],undefined,fields);
+                }
+                break;
+              }
+              case 'pickSource': {
+                requireRevision(doc,msg.revision);
+                const node = readBoard(doc).nodes.find(node => node.id === msg.id);
+                if (!node || !['code','plot'].includes(node.kind)) throw new Error('Select a code reference or plot first.');
+                const fields = node.kind === 'plot' ? await pickPlot(doc,node) : (await pickFile(doc,'Link source file'))?.source;
+                const result = fields && await applyOperations(doc,msg.revision,
+                  [{op:'update',id:node.id,changes:fields}],undefined,fields);
+                if (!result || result.revision === msg.revision) await pushState(session);
+                break;
+              }
+              case 'refreshPlot': {
+                requireRevision(doc,msg.revision);
+                const plot = readBoard(doc).nodes.find(node => node.id === msg.id && node.kind === 'plot');
+                if (!plot) throw new Error('Select a plot to refresh.');
+                const changes = await reloadPlot(doc,plot);
+                const result = await applyOperations(doc,msg.revision,[{op:'update',id:plot.id,changes}]);
+                if (result.revision === msg.revision) await pushState(session);
+                await panel.webview.postMessage({type:'notice',message:'Plot refreshed from ' + plot.path + '.'});
                 break;
               }
             }
@@ -259,17 +388,71 @@ function activate(context) {
     }
   };
 
-  async function createFile(board, filename) {
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-    const target = await vscode.window.showSaveDialog({title:'Create a scientific board',
-      defaultUri:folder && vscode.Uri.joinPath(folder,filename), filters:{'Axonquill board':['board.json']}});
-    if (!target) return;
-    const uri = target.path.endsWith('.board.json') ? target : target.with({path:target.path.replace(/\.json$/i,'') + '.board.json'});
-    const edit = new vscode.WorkspaceEdit();
-    edit.createFile(uri,{overwrite:false,contents:Buffer.from(encode(board))});
-    if (!await vscode.workspace.applyEdit(edit)) throw new Error('Choose an unused filename for the new board.');
+  async function boardFolder() {
+    const current = sessionFor()?.doc.uri ?? vscode.window.activeTextEditor?.document.uri;
+    const folder = (current && vscode.workspace.getWorkspaceFolder(current)?.uri) ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+    let destination = folder;
+    if (folder) {
+      const boards = vscode.Uri.joinPath(folder,'boards');
+      try {
+        if ((await vscode.workspace.fs.stat(boards)).type & vscode.FileType.Directory) destination = boards;
+      } catch (error) {
+        if (!(error instanceof vscode.FileSystemError) || error.code !== 'FileNotFound') throw error;
+      }
+    }
+    return destination;
+  }
+  async function openBoard(uri) {
+    if (!uri) {
+      [uri] = await vscode.window.showOpenDialog({
+        title:'Open a scientific board',
+        defaultUri:await boardFolder(),
+        filters:{'Axonquill board':['board.json']},
+        canSelectMany:false,
+        openLabel:'Open board',
+      }) ?? [];
+    }
+    if (!uri) return;
+    if (!(uri instanceof vscode.Uri) || !uri.path.endsWith('.board.json')) {
+      throw new Error('Choose an existing .board.json file.');
+    }
     await vscode.commands.executeCommand('vscode.openWith',uri,viewType);
     return uri;
+  }
+  async function createFile(board, filename) {
+    const destination = await boardFolder();
+    const target = await vscode.window.showSaveDialog({title:'Create a scientific board',
+      defaultUri:destination && vscode.Uri.joinPath(destination,filename), filters:{'JSON file':['json']}});
+    if (!target) return;
+    const uri = target.path.endsWith('.board.json') ? target : target.with({path:target.path.replace(/\.json$/i,'') + '.board.json'});
+    let overwrite = uri === target;
+    if (!overwrite) {
+      let exists;
+      try {
+        await vscode.workspace.fs.stat(uri);
+        exists = true;
+      } catch (error) {
+        if (error.code !== 'FileNotFound') throw error;
+      }
+      if (exists) {
+        const confirmed = await vscode.window.showWarningMessage(
+          `Replace "${path.posix.basename(uri.path)}"?`, {modal:true}, 'Replace',
+        );
+        if (confirmed !== 'Replace') return;
+        overwrite = true;
+      }
+    }
+    const key = uri.toString();
+    while (pending.has(key)) await pending.get(key);
+    if (vscode.workspace.textDocuments.some(doc => doc.uri.toString() === key && doc.isDirty)) {
+      throw new Error('Save or discard the open board’s edits before replacing it.');
+    }
+    const edit = new vscode.WorkspaceEdit();
+    edit.createFile(uri,{overwrite,contents:Buffer.from(encode(board))});
+    if (!await vscode.workspace.applyEdit(edit)) {
+      throw new Error('VS Code could not write the board. Check the destination and try again.');
+    }
+    return openBoard(uri);
   }
   async function getBoard(uri) {
     const doc = await documentFor(uri);
@@ -278,13 +461,18 @@ function activate(context) {
   async function getSelection(uri) {
     const state = await getBoard(uri);
     const ids = sessionFor(uri)?.ids || [];
-    return {uri:state.uri,documentId:state.documentId,revision:state.revision,ids:[...ids],nodes:state.board.nodes.filter(n => ids.includes(n.id))};
+    const index = state.board.indices.find(i=>i.id===sessionFor(uri)?.index);
+    const occurrences = index ? state.board.nodes.flatMap(n=>(n.axes||[]).filter(a=>a.index===index.id).map(a=>({node:n.id,axis:a.id,side:a.side}))) : [];
+    return {uri:state.uri,documentId:state.documentId,revision:state.revision,ids:[...ids],nodes:state.board.nodes.filter(n => ids.includes(n.id)),index:index??null,occurrences};
   }
-  const commands = {newBoard:() => createFile(createBoard(),'Untitled.board.json'),getBoard,getSelection,
-    connectClaude:() => connectClaude(vscode, context),
+  const commands = {newBoard:() => createFile(createBoard(),'Untitled.board.json'),openBoard,getBoard,getSelection,
+    agentAction:require('./agent-host').agentActions(vscode,{getBoard,getSelection,sessionFor,applyOperations,requireCanvasEdit,
+      resolveSource,reloadPlot,openCode:(doc,id) => openSource(doc,id,'code'),viewType,encode}),
+    connectClaude:claude.connect,
     openExample:async () => {
       const board = JSON.parse(await fs.readFile(path.join(context.extensionPath,'examples','contraction.board.json'),'utf8'));
       validate(board);
+      for (const node of board.nodes) if (node.kind === 'plot') node.path = '';
       return createFile(board,'Contraction.board.json');
     },
     applyOperations:async args => {

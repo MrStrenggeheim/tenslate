@@ -3,7 +3,7 @@
   "displayName": "Axonquill — Scientific Whiteboard",
   "description": "Draw tensor networks, contract indices, and connect equations and experiment results on a grid-aligned research board.",
   "publisher": "FlorianHunecke",
-  "version": "0.1.1",
+  "version": "0.1.7",
   "license": "PolyForm-Noncommercial-1.0.0",
   "icon": "assets/icon.png",
   "galleryBanner": {
@@ -30,6 +30,17 @@
     "workspace"
   ],
   "contributes": {
+    "configuration": {
+      "title": "Axonquill",
+      "properties": {
+        "axonquill.claude.autoConnect": {
+          "type": "boolean",
+          "default": true,
+          "scope": "machine",
+          "description": "Automatically register the local Axonquill MCP server with Claude Code for trusted workspace folders."
+        }
+      }
+    },
     "customEditors": [
       {
         "viewType": "axonquill.board",
@@ -54,13 +65,18 @@
         "category": "Axonquill"
       },
       {
+        "command": "axonquill.openBoard",
+        "title": "Open Board",
+        "category": "Axonquill"
+      },
+      {
         "command": "axonquill.openJson",
         "title": "Open Board JSON",
         "category": "Axonquill"
       },
       {
         "command": "axonquill.openExample",
-        "title": "Open Example Board",
+        "title": "Create Board from Example",
         "category": "Axonquill"
       },
       {
@@ -95,6 +111,7 @@
     ]
   },
   "activationEvents": [
+    "onStartupFinished",
     "onCommand:axonquill.getBoard",
     "onCommand:axonquill.getSelection",
     "onCommand:axonquill.applyOperations"
@@ -111,10 +128,12 @@
     "extension.js",
     "host-data.js",
     "agent-tools.js",
+    "agent-host.js",
     "bridge-discovery.js",
     "claude-setup.js",
     "export-svg.js",
     "model.js",
+    "circuit-model.js",
     "assets/icon.png",
     "assets/mark.svg",
     "schema/**",

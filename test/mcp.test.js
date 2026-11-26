@@ -5,10 +5,14 @@ const path = require('node:path');
 const {Client} = require('@modelcontextprotocol/sdk/client/index.js');
 const {StdioClientTransport} = require('@modelcontextprotocol/sdk/client/stdio.js');
 const {register} = require('../agent-tools');
+const {apply:applyBoard,createBoard} = require('../model');
 
 test('the packaged MCP child reads selection and edits exactly the observed board revision', async t => {
   let provider;
-  const board = {uri:'file:///test.board.json',revision:5,board:{nodes:[]}};
+  const board = {uri:'file:///test.board.json',revision:5,board:applyBoard(createBoard(),[
+    {op:'add',id:'A'}, {op:'leg',id:'A',side:'right'},
+  ])};
+  const axis = board.board.nodes[0].axes[0].id;
   const vscode = {
     workspace:{isTrusted:true},
     lm:{registerMcpServerDefinitionProvider(_,value) {provider=value; return {dispose(){}};}},
@@ -18,7 +22,7 @@ test('the packaged MCP child reads selection and edits exactly the observed boar
       if (id === 'axonquill.getBoard') return board;
       assert.equal(args.uri, board.uri);
       if (args.expectedRevision !== board.revision) throw new Error('Stale revision');
-      return {...board, revision:6};
+      return {...board, revision:6,board:applyBoard(board.board,args.operations)};
     }}
   };
   const context = {subscriptions:[],extensionPath:path.resolve(__dirname,'..')};
@@ -28,14 +32,23 @@ test('the packaged MCP child reads selection and edits exactly the observed boar
   const client = new Client({name:'test',version:'1.0.0'});
   await client.connect(new StdioClientTransport(definition));
   t.after(() => client.close());
-  assert.deepEqual((await client.listTools()).tools.map(x=>x.name),['get_board','get_selection','apply_operations']);
+  const tools=(await client.listTools()).tools;
+  const advertised=tools.find(t=>t.name==='apply_operations').inputSchema.properties.operations.items;
+  assert.ok(advertised.oneOf || advertised.anyOf);
+  const help=await client.callTool({name:'describe_operations',arguments:{name:'moveStep'}});
+  assert.deepEqual(JSON.parse(help.content[0].text).required.sort(),['from','id','op','to']);
+  const portHelp=await client.callTool({name:'describe_operations',arguments:{name:'setPort'}});
+  assert.deepEqual(JSON.parse(portHelp.content[0].text).required.sort(),['axis','op','port']);
   const read = async name => JSON.parse((await client.callTool({name, arguments:{}})).content[0].text);
   assert.equal((await read('get_board')).uri,board.uri);
   assert.deepEqual((await read('get_selection')).ids,['A']);
+  const port = {side:'top',slot:7};
   const apply = (uri, expectedRevision) => client.callTool({name:'apply_operations',arguments:{
-    uri,expectedRevision,operations:[{op:'grid',size:48}]
+    uri,expectedRevision,operations:[{op:'setPort',axis,port}]
   }});
-  assert.equal(JSON.parse((await apply(board.uri,5)).content[0].text).revision,6);
+  const saved = JSON.parse((await apply(board.uri,5)).content[0].text);
+  assert.equal(saved.revision,6);
+  assert.deepEqual(saved.board.nodes[0].axes[0].port,port);
   assert.equal((await apply('file:///another.board.json',5)).isError,true);
   assert.equal((await apply(board.uri,4)).isError,true);
 });

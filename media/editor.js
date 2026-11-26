@@ -6,11 +6,20 @@
   const world = $('world'),
     canvas = $('canvas'),
     inspector = $('inspector');
+  const canvasLabel = canvas.getAttribute('aria-label');
+  const cutBond = $('cutBond');
+  let cutAnchor;
   const prior = api.getState() || {};
+  let sidebarOpen = prior.sidebarOpen ?? prior.sequenceOpen;
+  let sidebarTab = prior.sidebarTab;
+  const sidebarScroll = prior.sidebarScroll || {};
+  let sequenceId = prior.sequenceId, requestedSequence, sequencePreview;
   let dimensionsVisible = prior.dimensionsVisible !== false;
   function displayDimensions() {
     canvas.classList.toggle('hide-dimensions', !dimensionsVisible);
-    $('dimensions').setAttribute('aria-pressed', String(dimensionsVisible));
+    const checkbox = $('dimensions');
+    if (checkbox) checkbox.checked = dimensionsVisible;
+    positionCutBond();
   }
   displayDimensions();
   const noteCache = new Map();
@@ -19,6 +28,7 @@
   let board,
     revision,
     selection = new Set(prior.ids || []),
+    selectedIndex,
     firstPort,
     drag,
     pending = false;
@@ -28,6 +38,8 @@
   let invalid = false,
     insertAt,
     editSelectionAfter,
+    insertedNoteId,
+    axisSubmission,
     lastNotice = '',
     autoFitAfter = false;
   const icons = window.AxonquillIcons;
@@ -41,8 +53,14 @@
     tucker: 'Tucker',
     cp: 'CP decomposition',
     mera: 'MERA',
-    circuit: 'Quantum circuit',
+    circuit: 'Quantum teleportation example',
   };
+  const recentInsertLimit = 5;
+  let recentInserts = Array.isArray(prior.recentInserts)
+    ? [...new Set(prior.recentInserts.filter(key => typeof key === 'string'))].slice(0, recentInsertLimit)
+    : [];
+  let pendingInsert;
+  const pendingFileInserts = new Map();
   function html(tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -66,7 +84,7 @@
     api.postMessage({ type, ...extra });
   }
   function saveView() {
-    api.setState({ camera, ids: [...selection], dimensionsVisible });
+    api.setState({ camera, ids: [...selection], dimensionsVisible, sidebarOpen, sidebarTab, sidebarScroll, sequenceId, recentInserts });
   }
   function notice(msg, error = false) {
     lastNotice = msg;
@@ -75,28 +93,81 @@
     $('notice').title = msg;
   }
   function apply(operations, opts = {}) {
-    if (!board || invalid) return;
+    if (!board || invalid || (sequencePreview && !opts.restoreStep)) return;
     if (flushProperties() || propertyBatch) {
       afterProperties.push(() => apply(operations, opts));
       return;
     }
     if (pending) return;
     pending = true;
+    requestedSequence = opts.sequenceId;
     editSelectionAfter = opts.selectNew ? new Set(board.nodes.map((n) => n.id)) : undefined;
     autoFitAfter = !!opts.fit;
+    if (opts.insertKey) {
+      const [op] = operations;
+      pendingInsert = op.id ? {key:opts.insertKey, id:op.id}
+        : {key:opts.insertKey, type:'template', x:op.x ?? 2,
+          y:op.y ?? (board.nodes.length ? Math.max(...board.nodes.map(n => n.y + n.h)) + 3 : 2)};
+    }
     post('apply', { revision, operations });
   }
   function selected(ids) {
     flushProperties();
+    selectedIndex = undefined;
+    indexInspectorNode = undefined;
+    indexInspectorAxis = undefined;
+    hoveredIndex = undefined;
     selection = new Set(ids);
+    if (selection.size !== 1 || !selection.has(activeCircuitPart?.node)) activeCircuitPart = undefined;
     if (!selection.size) firstPort = null;
     post('selection', { ids: [...selection] });
     saveView();
     draw();
     properties();
-    keepSelectionInView();
+  }
+  let indexInspectorNode, indexInspectorAxis, hoveredIndex;
+  let indicesOpen = true;
+  let indexAngles = new Map();
+  function selectIndex(id) {
+    if (!board.indices.some(index => index.id === id)) return;
+    flushProperties();
+    const owners = board.nodes.filter(node => node.axes?.some(axis => axis.index === id));
+    const prior = selection.size === 1 ? [...selection][0] : indexInspectorNode;
+    const owner = owners.find(node => node.id === prior) ?? owners[0];
+    indexInspectorNode = owner?.id;
+    indexInspectorAxis = owner?.axes.find(axis => axis.index === id)?.id;
+    selection = new Set();
+    selectedIndex = id;
+    indicesOpen = true;
+    const existingIndices = inspector.querySelector('.index-fields');
+    if (existingIndices) existingIndices.open = true;
+    firstPort = undefined;
+    hoveredIndex = undefined;
+    saveView();
+    post('selection',{ids:[],index:id});
+    draw();
+    properties();
+    const row = inspector.querySelector('.index-row[aria-current="true"]');
+    if (row && !inspector.hidden) {
+      const bounds = row.getBoundingClientRect();
+      const pane = inspector.getBoundingClientRect();
+      if (bounds.bottom > pane.bottom) inspector.scrollTop += bounds.bottom - pane.bottom;
+      if (bounds.top < pane.top) inspector.scrollTop -= pane.top - bounds.top;
+    }
+    focusWire(id);
+  }
+  function focusWire(id) {
+    [...world.querySelectorAll('[data-wire]')].find(wire => wire.dataset.wire === id)
+      ?.focus({preventScroll:true});
+  }
+  function cutIndex(id) {
+    const occurrences = board.nodes.flatMap(node => node.axes || []).filter(axis => axis.index === id);
+    if (occurrences.length > 1) {
+      apply(occurrences.slice(1).map(axis => ({op:'disconnect',axis:axis.id})));
+    }
   }
   function clipboardAction(action) {
+    if (sequencePreview) return;
     if (pending || flushProperties()) {
       afterProperties.push(() => clipboardAction(action));
       return;
@@ -109,23 +180,6 @@
     pending = action === 'cut' || action === 'paste';
     post(action, {ids:[...selection],revision});
   }
-  function keepSelectionInView() {
-    if (selection.size !== 1) return;
-    const n = board.nodes.find((n) => selection.has(n.id));
-    if (!n) return;
-    const scale = camera.z * board.grid;
-    const constrain = (origin, pos, size, available) => {
-      const start = origin + pos * scale,
-        end = start + size * scale;
-      if (size * scale + 32 > available) return origin;
-      if (end > available - 16) return origin + available - 16 - end;
-      if (start < 16) return origin + 16 - start;
-      return origin;
-    };
-    camera.x = constrain(camera.x, n.x, n.w, canvas.clientWidth);
-    camera.y = constrain(camera.y, n.y, n.h, canvas.clientHeight);
-    cameraView();
-  }
   function cell(e) {
     const rect = canvas.getBoundingClientRect();
     return {
@@ -133,9 +187,22 @@
       y: (e.clientY - rect.top - camera.y) / (camera.z * board.grid),
     };
   }
-  function cameraView() {
+  let viewportSize;
+  function syncViewport(recenter = true) {
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!width || !height) return;
+    if (viewportSize && recenter) {
+      camera.x += (width - viewportSize.width) / 2;
+      camera.y += (height - viewportSize.height) / 2;
+    }
+    viewportSize = {width,height};
+  }
+  function cameraView(recenter = true) {
     if (!board) return;
-    const step = board.grid * camera.z;
+    syncViewport(recenter);
+    const gridStep = (sequencePreview?.frame.state ?? board).grid * camera.z;
+    const step = gridStep * 2 ** Math.max(0, Math.ceil(Math.log2(16 / gridStep)));
     const dots = $('dots');
     dots.setAttribute('width', step);
     dots.setAttribute('height', step);
@@ -144,45 +211,126 @@
     dots.firstElementChild.setAttribute('cx', 1.5);
     dots.firstElementChild.setAttribute('cy', 1.5);
     world.setAttribute('transform', 'translate(' + camera.x + ' ' + camera.y + ') scale(' + camera.z + ')');
-    $('zoom').textContent = Math.round(camera.z * 100) + '%';
+    positionCutBond();
+    const percent = Number((camera.z * 100).toFixed(2)) + '%';
+    $('zoom').textContent = percent;
+    $('zoom').setAttribute('aria-label', 'Zoom, ' + percent);
+    syncZoomSlider(percent);
     saveView();
   }
+  new ResizeObserver(() => cameraView()).observe($('stage'));
   function zoom(z, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
     z = Math.max(0.1, Math.min(4, z));
     const ratio = z / camera.z;
     camera = { x: x - (x - camera.x) * ratio, y: y - (y - camera.y) * ratio, z };
     cameraView();
   }
-  function fit() {
-    if (!board?.nodes.length) {
+  function fit(nodes = (sequencePreview?.frame.state ?? board)?.nodes) {
+    if (!nodes?.length) {
       camera = { x: 50, y: 60, z: 1 };
-      cameraView();
+      cameraView(false);
       return;
     }
-    const g = board.grid,
+    const g = (sequencePreview?.frame.state ?? board).grid,
       pad = 1.2;
-    const x = Math.min(...board.nodes.map((n) => n.x)) - pad,
-      y = Math.min(...board.nodes.map((n) => n.y)) - pad;
-    const w = Math.max(...board.nodes.map((n) => n.x + n.w)) - x + pad,
-      h = Math.max(...board.nodes.map((n) => n.y + n.h)) - y + pad;
+    const x = Math.min(...nodes.map((n) => n.x)) - pad,
+      y = Math.min(...nodes.map((n) => n.y)) - pad;
+    const w = Math.max(...nodes.map((n) => n.x + n.w)) - x + pad,
+      h = Math.max(...nodes.map((n) => n.y + n.h)) - y + pad;
+    let width = canvas.clientWidth, height = canvas.clientHeight;
+    if (!sidebar.hidden) {
+      const bounds = canvas.getBoundingClientRect(), drawer = sidebar.getBoundingClientRect();
+      if (drawer.top > bounds.top) height = drawer.top - bounds.top;
+      else width = drawer.left - bounds.left;
+    }
     const z = Math.max(
       0.1,
-      Math.min(1.15, (canvas.clientWidth - 24) / (w * g), (canvas.clientHeight - 56) / (h * g)),
+      Math.min(1.15, (width - 24) / (w * g), (height - 56) / (h * g)),
     );
     camera = {
       z,
-      x: canvas.clientWidth / 2 - (x + w / 2) * g * z,
-      y: (canvas.clientHeight - 24) / 2 - (y + h / 2) * g * z,
+      x: width / 2 - (x + w / 2) * g * z,
+      y: (height - 24) / 2 - (y + h / 2) * g * z,
     };
-    cameraView();
+    cameraView(false);
   }
-  function ports(n) {
-    return window.AxonquillGeometry.ports(n, shape(n), board.grid);
+  function ports(n, view = board) {
+    return window.AxonquillGeometry.ports(n, appearance(n,view).shape, view.grid);
   }
-  const sides = ['top','right','bottom','left'];
+  const handleSides = ['top','right','bottom','left'];
+  const adjacentDiagonals = {
+    top:['top-right','top-left'],
+    right:['bottom-right','top-right'],
+    bottom:['bottom-right','bottom-left'],
+    left:['bottom-left','top-left'],
+  };
+  function directionOptions() {
+    return window.AxonquillGeometry.portDirections.map(direction =>
+      [direction,direction[0].toUpperCase() + direction.slice(1).replace('-',' ')]);
+  }
+  function newLegDirection(node, side) {
+    const alternatives = adjacentDiagonals[side];
+    if (!alternatives) return side;
+    const occupied = direction => node.axes.filter(axis => (axis.port?.side ?? axis.side) === direction).length;
+    if (!occupied(side)) return side;
+    const [first,second] = alternatives;
+    return occupied(first) <= occupied(second) ? first : second;
+  }
   function proposals(n) {
-    const added = sides.map(side=>({side}));
-    return ports({...n,axes:[...n.axes,...added]}).slice(-4);
+    return ports({...n,axes:handleSides.map(side=>({side}))});
+  }
+  function portLabel(node, axis) {
+    return node.label + ' · axis ' + (node.axes.indexOf(axis)+1);
+  }
+  function editPort(axisId) {
+    const node = board.nodes.find(n => n.axes?.some(a => a.id === axisId));
+    if (!node || pending || invalid) return;
+    const axis = node.axes.find(a => a.id === axisId);
+    const point = ports(node).find(p => p.a === axis);
+    const {nearestPort,portSlots} = window.AxonquillGeometry;
+    const placement = axis.port?.side ? axis.port : nearestPort(node,shape(node),board.grid,point.x,point.y,point.side);
+    const openedRevision = revision;
+    function commit(port) {
+      close();
+      if (revision !== openedRevision) {
+        notice('The board changed. Reopen port placement to edit it.',true);
+        return;
+      }
+      apply([{op:'setPort',axis:axisId,port}]);
+    }
+    modal('Port placement · ' + portLabel(node,axis), body => {
+      const form = submitForm(body,'Pin port', f => ({
+        side:field(f,'Direction',placement.side,'select',directionOptions()),
+        slot:field(f,'Position in direction',placement.slot,'select',
+          Array.from({length:portSlots},(_,i) => [i+1,(i+1)*10+'%'])),
+      }), ({side,slot}) => commit({side:side.value,slot:Number(slot.value)}));
+      const reset = button('Reset to Auto',() => commit(null));
+      reset.disabled = !axis.port;
+      form.append(reset);
+    });
+  }
+  function previewPort(e) {
+    const n = previewProperties(board.nodes.find(n => n.id === drag.node));
+    const point = cell(e), g = board.grid;
+    const snap = window.AxonquillGeometry.portSnap(n,shape(n),g,point.x*g,point.y*g,e.shiftKey);
+    if (Math.hypot(point.x*g-snap.origin.x,point.y*g-snap.origin.y) < .05*g) return;
+    if (drag.port?.angle === snap.angle && drag.angleStep === snap.step) return;
+    drag.angleStep = snap.step;
+    drag.angleOrigin = snap.origin;
+    drag.port = {angle:snap.angle};
+    draw();
+  }
+  function drawPortGuide(node,parent,grid) {
+    const cx = drag.angleOrigin?.x ?? (node.x + node.w / 2) * grid;
+    const cy = drag.angleOrigin?.y ?? (node.y + node.h / 2) * grid;
+    const radius = Math.hypot(node.w,node.h) * grid / 2 + 9;
+    for (let angle=0; angle<360; angle+=drag.angleStep ?? 15) {
+      const rad = angle*Math.PI/180, major = angle % 15 === 0;
+      const inside = radius - (major ? 6 : 3);
+      const dx = Math.sin(rad), dy = -Math.cos(rad);
+      svg('line',{x1:cx+dx*inside,y1:cy+dy*inside,x2:cx+dx*radius,y2:cy+dy*radius,
+        class:major?'port-angle-tick major':'port-angle-tick'},parent);
+    }
   }
   function edgeControl(target) {
     const el = target?.closest?.('[data-add-side],[data-port]');
@@ -195,13 +343,16 @@
   }
   function joinEdges(a,b) {
     firstPort = null;
-    apply([{op:'connectEdges',from:endpointSpec(a),to:endpointSpec(b)}]);
+    apply([{op:'connectEdges',from:endpointSpec(a),to:endpointSpec(b),reuseOpen:false,attachment:'center'}]);
   }
   function activateEdge(edge) {
     if (edge.axis) { connectPort(edge.axis); return; }
     const source = [...world.querySelectorAll('[data-port]')].find(el=>el.dataset.port===firstPort);
     if (source) joinEdges(edgeControl(source),edge);
-    else apply([{op:'leg',id:edge.node,side:edge.side,dim:2}]);
+    else {
+      const node = board.nodes.find(item => item.id === edge.node);
+      apply([{op:'leg',id:edge.node,side:newLegDirection(node,edge.side),dim:2}]);
+    }
   }
   function dropEdge(e) {
     const hit = document.elementFromPoint(e.clientX,e.clientY);
@@ -225,13 +376,13 @@
     if (target) {
       [...world.querySelectorAll('[data-node]')].find(el=>el.dataset.node===target.node)?.classList.add('edge-target');
       svg('circle',{cx:target.x,cy:target.y,r:6},preview);
-      function availableDimensions(edge) {
+      function selectedDimension(edge) {
         const n=board.nodes.find(n=>n.id===edge.node);
-        return n.axes.filter(a=>a.side===edge.side && (!edge.axis || edge.axis===a.id) && axisDetails(n,a).open)
-          .map(a=>board.indices.find(i=>i.id===a.index).dim);
+        const axis = n.axes.find(a=>a.id === edge.axis);
+        return axis && board.indices.find(i=>i.id===axis.index).dim;
       }
-      const a=availableDimensions(from), b=availableDimensions(target);
-      if (a.length && b.length && !a.some(dim=>b.includes(dim))) {
+      const a=selectedDimension(from), b=selectedDimension(target);
+      if (a !== undefined && b !== undefined && a !== b) {
         preview.classList.add('incompatible');
         svg('text',{x:tip.x,y:tip.y-10,'text-anchor':'middle'},preview).textContent='Dimensions differ';
       }
@@ -290,13 +441,13 @@
     }
     const a = firstPort;
     firstPort = null;
-    if (id !== a) apply([{ op: 'connect', a, b: id }]);
+    if (id !== a) apply([{ op: 'connect', a, b: id, attachment:'center' }]);
     else notice('Connection canceled.');
     draw();
     properties();
   }
-  function appearance(n) {
-    return notation.appearance(n, board.notations.find(t => t.id === n.kind), board.tensorShape);
+  function appearance(n, view = board) {
+    return notation.appearance(n, view.notations.find(t => t.id === n.kind), view.tensorShape);
   }
   function shape(n) { return appearance(n).shape; }
   function colors(element, style) {
@@ -305,11 +456,11 @@
       element.style.setProperty('--stroke-' + theme, pair[1]);
     }
   }
-  function nodeBody(n, g, x, y, w, h) {
-    const { tag, attrs } = window.AxonquillGeometry.outline(shape(n), x, y, w, h);
+  function nodeBody(outline, g, x, y, w, h) {
+    const { tag, attrs } = window.AxonquillGeometry.outline(outline, x, y, w, h);
     return svg(tag, { ...attrs, class: 'body' }, g);
   }
-  function chart(container, n) {
+  function chart(container, n, grid) {
     const points = (n.points || []).filter(
       (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]),
     );
@@ -324,8 +475,8 @@
       bottom = Math.min(bottom, y);
       top = Math.max(top, y);
     }
-    const width = Math.max(96, n.w * board.grid - 20),
-      height = Math.max(70, n.h * board.grid - 58);
+    const width = Math.max(96, n.w * grid - 20),
+      height = Math.max(70, n.h * grid - 58);
     const s = svg(
       'svg',
       {
@@ -370,7 +521,7 @@
       );
     label((left + right) / 2, height - 1, n.xLabel || 'X', 'middle', 'chart-title');
   }
-  function nodeContent(n, g, x, y, w, h) {
+  function nodeContent(n, g, x, y, w, h, grid) {
     if (!['equation', 'note', 'code', 'plot'].includes(n.kind)) {
       const size = Math.max(8, Math.min(16, (w - 8) / Math.max(1, n.label.length * 0.61)));
       const t = svg('text', { x: x + w / 2, y: y + h / 2 - (shape(n) === 'wire' ? 9 : 0), class: 'node-label' }, g);
@@ -396,15 +547,315 @@
     } else if (n.kind === 'plot') {
       v.textContent = n.yLabel || 'Y';
       v.classList.add('chart-title');
-      chart(content, n);
+      chart(content, n, grid);
     } else v.textContent = n.kind === 'code' ? [n.path, n.symbol].filter(Boolean).join(' · ') : n.text;
+  }
+  let activeCircuitPart, circuitSubmission, circuitControls, circuitLabelEdit;
+  function circuitEditor() {
+    circuitControls ??= window.createAxonquillCircuitEditor({
+      html, button, field, modal, close, getBoard:() => board,
+      transact(id, changes, reject) {
+        if (pending || invalid || sequencePreview) {
+          reject?.('Another edit is in progress. Try again.');
+          return false;
+        }
+        if (reject) circuitSubmission = {id,changes,reject};
+        apply([{op:'update',id,changes}]);
+        return true;
+      },
+    });
+    return circuitControls;
+  }
+  const circuitNode = id => board?.nodes.find(node => node.id === id && node.kind === 'circuit');
+  function circuitTarget(target) {
+    return target?.closest?.('[data-circuit-part]');
+  }
+  function circuitPart(node, target) {
+    const data = target.dataset;
+    return {node, type:data.circuitPart, gate:data.circuitGate, wire:data.circuitWire,
+      field:data.circuitField ?? (data.circuitGateLabel ? 'caption' : undefined),
+      column:Number(data.circuitStage ?? data.circuitColumn ?? -1),
+      row:data.circuitRow, endpoint:data.circuitEndpoint, index:Number(data.circuitEndpointIndex ?? 0)};
+  }
+  function sameCircuitPart(a, b) {
+    return !!a && !!b && a.node === b.node && a.type === b.type &&
+      a.gate === b.gate && a.wire === b.wire && a.column === b.column &&
+      a.row === b.row && a.field === b.field && a.endpoint === b.endpoint && a.index === b.index;
+  }
+  function circuitTargetFor(part) {
+    const node = [...world.querySelectorAll('[data-node]')].find(item => item.dataset.node === part.node);
+    return [...(node?.querySelectorAll('[data-circuit-part]') || [])]
+      .find(item => sameCircuitPart(circuitPart(part.node, item), part));
+  }
+  function focusCircuitPart(part) {
+    const target = circuitTargetFor(part);
+    if (target?.hasAttribute('tabindex')) target.focus({preventScroll:true});
+    else if (part.gate) {
+      const gate = circuitTargetFor({...part,type:'gate',endpoint:undefined,index:0});
+      if (gate?.hasAttribute('tabindex')) gate.focus({preventScroll:true});
+      else focusNode(part.node);
+    } else focusNode(part.node);
+  }
+  function syncCircuitParts(diagram, id) {
+    for (const item of diagram.querySelectorAll('[data-circuit-part]')) {
+      const part = circuitPart(id,item);
+      const exact = sameCircuitPart(part,activeCircuitPart);
+      const active = exact || (activeCircuitPart?.node === id && (
+        part.type === 'wire' && part.wire === activeCircuitPart.wire ||
+        part.type === 'gate' && part.gate === activeCircuitPart.gate
+      ));
+      item.classList.toggle('circuit-active',active);
+      if (['wire','stage','gate','endpoint','title'].includes(part.type) && item.getAttribute('role') === 'button')
+        item.setAttribute('aria-pressed',String(active));
+    }
+  }
+  function drawCircuit(node, parent, x, y, grid, chosen) {
+    const diagram = svg('g', {class:'circuit-diagram',transform:'translate(' + x + ' ' + y + ')'}, parent);
+    const interactive = chosen && !sequencePreview && selection.size === 1;
+    diagram.innerHTML = window.AxonquillCircuit.renderCircuit(node,grid,{interactive});
+    if (interactive) syncCircuitParts(diagram,node.id);
+  }
+  function selectCircuitPart(part, focus = true) {
+    if (!circuitNode(part.node)) return;
+    activeCircuitPart = part;
+    if (selection.size !== 1 || !selection.has(part.node) || selectedIndex) selected([part.node]);
+    else {
+      const target = circuitTargetFor(part);
+      if (target) syncCircuitParts(target.closest('.circuit-diagram'),part.node);
+      renderSelectionTools(currentSelectionActions());
+    }
+    if (focus) focusCircuitPart(part);
+  }
+  function clearCircuitPart() {
+    if (!activeCircuitPart) return;
+    const prior = activeCircuitPart;
+    activeCircuitPart = undefined;
+    const target = circuitTargetFor(prior);
+    if (target) syncCircuitParts(target.closest('.circuit-diagram'),prior.node);
+    renderSelectionTools(currentSelectionActions());
+  }
+  function circuitLabelBinding(node, part) {
+    if (part.type === 'title') return {name:'Circuit label',value:node.label,required:true,limit:80,
+      change:label => ({label})};
+    if (part.type === 'stage') {
+      const stages = node.stages || [];
+      const active = stages.findLastIndex(stage => stage.col === part.column);
+      return {name:'Column ' + (part.column + 1) + ' title',value:stages[active]?.label ?? '',limit:48,
+        change:label => {
+          const next = stages.slice();
+          if (active === -1) next.push({col:part.column,label});
+          else if (label) next[active] = {...next[active],label};
+          else next.splice(active,1);
+          return {stages:next};
+        }};
+    }
+    if (part.type === 'wire') {
+      const wire = node.wires.find(item => item.id === part.wire);
+      if (!wire) return;
+      const field = part.field || 'label';
+      return {name:{label:'Wire name',input:'Wire input label',output:'Wire output label'}[field],
+        value:wire[field] ?? '',required:field === 'label',limit:field === 'label' ? 48 : 32,
+        change:value => ({wires:node.wires.map(item => {
+          if (item.id !== wire.id) return item;
+          const next = {...item};
+          if (value) next[field] = value;
+          else delete next[field];
+          return next;
+        })})};
+    }
+    const gate = node.gates.find(item => item.id === part.gate);
+    if (!gate) return;
+    return {name:'Gate label',value:gate.label ?? '',limit:40,
+      change:label => ({gates:node.gates.map(item => {
+        if (item.id !== gate.id) return item;
+        const next = {...item};
+        if (label) next.label = label;
+        else delete next.label;
+        return next;
+      })})};
+  }
+  function editCircuitLabel(part) {
+    const node = circuitNode(part.node);
+    if (!node || pending || invalid || sequencePreview) return;
+    const binding = circuitLabelBinding(node,part);
+    const target = circuitTargetFor(part);
+    if (!binding || !target) return;
+    circuitLabelEdit?.finish(false);
+    const input = html('input','dimension-input circuit-label-input');
+    input.setAttribute('aria-label',binding.name);
+    input.value = binding.value;
+    input.placeholder = binding.name;
+    input.maxLength = binding.limit;
+    const bounds = (target.querySelector(':scope > .circuit-hit') || target).getBoundingClientRect();
+    document.body.append(input);
+    input.style.width = Math.min(innerWidth - 8,Math.max(132,bounds.width)) + 'px';
+    input.style.left = Math.max(4,Math.min(innerWidth-input.offsetWidth-4,bounds.left)) + 'px';
+    input.style.top = Math.max(4,Math.min(innerHeight-input.offsetHeight-4,bounds.top + (bounds.height-input.offsetHeight)/2)) + 'px';
+    let done = false;
+    function finish(save, restoreFocus = false) {
+      if (done) return;
+      const value = input.value.trim();
+      if (save && !value && binding.required) {
+        if (document.activeElement === input) {
+          input.setCustomValidity('Enter a label.');
+          input.reportValidity();
+          return;
+        }
+        save = false;
+        notice('Enter a label to rename this circuit part.',true);
+      }
+      const current = circuitNode(part.node);
+      const latest = current && circuitLabelBinding(current,part);
+      done = true;
+      circuitLabelEdit = undefined;
+      input.remove();
+      if (save && value !== binding.value) {
+        if (latest?.value === binding.value) apply([{op:'update',id:node.id,changes:latest.change(value)}]);
+        else notice('This label changed on the board. Reopen it to edit the latest value.',true);
+      }
+      if (restoreFocus) focusCircuitPart(part);
+    }
+    circuitLabelEdit = {finish};
+    input.addEventListener('input',() => input.setCustomValidity(''));
+    input.addEventListener('blur',() => finish(true));
+    input.addEventListener('keydown',event => {
+      if (event.isComposing) return;
+      if (event.ctrlKey || event.metaKey) event.stopPropagation();
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      finish(event.key === 'Enter', true);
+    });
+    input.focus();
+    input.select();
+  }
+  function circuitAction(part, op, fields = {}) {
+    apply([{op,id:part.node,...fields}]);
+  }
+  function deleteCircuitPart(part) {
+    const node = circuitNode(part.node);
+    if (!node) return;
+    if (part.gate) circuitAction(part,'deleteCircuitGate',{gateId:part.gate});
+    else if (part.type === 'wire') circuitAction(part,'deleteCircuitWire',{wireId:part.wire});
+    else if (part.type === 'stage') circuitAction(part,'deleteCircuitColumn',{col:part.column});
+  }
+  function addCircuitWire(node, kind, before) {
+    let n = 0;
+    const prefix = kind === 'quantum' ? 'q' : 'b';
+    const names = new Set(node.wires.map(wire => wire.label));
+    while (names.has(prefix+n)) n++;
+    const index = before ? node.wires.findIndex(wire => wire.id === before) : node.wires.length;
+    circuitAction({node:node.id},'insertCircuitWire',{index,wire:{id:newCircuitId(),kind,label:prefix+n}});
+  }
+  function newCircuitId() {
+    return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16)).join('-');
+  }
+  function circuitPartActions(part) {
+    const node = circuitNode(part.node);
+    if (!node) return [];
+    const rename = (label = 'Edit label') => [label,() => editCircuitLabel(part),'','edit'];
+    const remove = (label) => [label,() => deleteCircuitPart(part),'danger','deleteIndex'];
+    if (part.type === 'title') return [[rename('Edit circuit label')]];
+    if (part.gate) {
+      const gate = node.gates.find(item => item.id === part.gate);
+      if (!gate) return [];
+      const update = changes => circuitAction(part,'updateCircuitGate',{gateId:gate.id,changes});
+      const control = part.endpoint === 'control' && gate.controls?.[part.index];
+      const condition = part.endpoint === 'condition' && gate.condition;
+      const extra = [];
+      if (control) {
+        extra.push(['Set control to ' + (1-control.value),() => update({controls:gate.controls.map((item,i) =>
+          i === part.index ? {...item,value:1-item.value} : item)})]);
+      }
+      if (condition) {
+        extra.push(['Set condition to ' + (1-condition.value),() => update({condition:{...condition,value:1-condition.value}})]);
+        extra.push(['Remove classical condition',() => update({condition:null})]);
+      }
+      return [[['Gate settings',() => circuitEditor().editGate(node,gate),'','sliders'],rename('Edit gate label')],
+        extra,[remove('Delete gate')]];
+    }
+    if (part.type === 'wire') {
+      if (!node.wires.some(wire => wire.id === part.wire)) return [];
+      const fields = [['label','Rename wire'],['input','Edit input label'],['output','Edit output label']];
+      const edits = fields.map(([field,label]) => [label,() => editCircuitLabel({...part,field}),'',
+        (part.field ?? 'label') === field ? 'edit' : undefined]);
+      return [
+        edits,
+        node.wires.length < 32 ? [['Insert qubit above',() => addCircuitWire(node,'quantum',part.wire)],
+          ['Insert classical wire above',() => addCircuitWire(node,'classical',part.wire)]] : [],
+        [remove('Delete wire')]
+      ];
+    }
+    if (part.type === 'stage') {
+      return [[rename('Edit column title')],
+        window.AxonquillCircuit.layoutCircuit(node,board.grid).columnCount < 64 ?
+          [['Insert column before',() => circuitAction(part,'insertCircuitColumn',{col:part.column}),'','plus']] : [],
+        [remove('Delete column')]];
+    }
+    return [];
+  }
+  function currentSelectionActions() {
+    if (invalid) return [];
+    if (selectedIndex) return indexActionGroups(selectedIndex);
+    const nodes = selectedNodes();
+    return activeCircuitPart && nodes.length === 1 && nodes[0].id === activeCircuitPart.node
+      ? circuitPartActions(activeCircuitPart) : selectionActionGroups(nodes);
+  }
+  function circuitMenuAt(part, target, x, y, title, groups) {
+    if (!target) return;
+    const bounds = target.getBoundingClientRect();
+    showMenu(title,groups,x ?? bounds.left,y ?? bounds.bottom,() => focusCircuitPart(part));
+  }
+  function activateCircuitTarget(id, target, edit = false) {
+    if (pending) return;
+    const node = circuitNode(id);
+    if (!node) return;
+    const part = circuitPart(id,target);
+    if (part.type === 'slot') {
+      const placement = {wire:part.row,column:part.column};
+      const basic = [['h','Hadamard'],['x','Pauli X'],['y','Pauli Y'],['z','Pauli Z'],
+        ['s','Phase (S)'],['t','π/8 phase (T)'],['reset','Reset']];
+      const options = basic.map(([kind,label]) => [label,() => circuitAction(part,'placeCircuitGate',{
+        gate:{id:newCircuitId(),kind,col:part.column,targets:[part.row]}
+      })]);
+      circuitMenuAt(part,target,undefined,undefined,'Add gate',[options,[
+        ['Controlled X…',() => circuitEditor().editGate(node,undefined,{...placement,kind:'cx'})],
+        ['Measure…',() => circuitEditor().editGate(node,undefined,{...placement,kind:'measure'})],
+        ['More gates…',() => circuitEditor().editGate(node,undefined,placement)],
+      ]]);
+    } else if (part.type === 'add-wire') {
+      circuitMenuAt(part,target,undefined,undefined,'Add wire',[[['Qubit',() => addCircuitWire(node,'quantum')],
+        ['Classical bit',() => addCircuitWire(node,'classical')]]]);
+    } else if (part.type === 'add-column') {
+      circuitAction(part,'insertCircuitColumn',{col:window.AxonquillCircuit.layoutCircuit(node,board.grid).columnCount});
+    } else {
+      selectCircuitPart(part);
+      if (edit) editCircuitLabel(part);
+    }
+  }
+  function circuitTargetMenu(id, target, x, y) {
+    const part = circuitPart(id,target);
+    if (['slot','add-wire','add-column'].includes(part.type)) return nodeMenu(id,x,y);
+    selectCircuitPart(part,false);
+    circuitMenuAt(part,circuitTargetFor(part),x,y,
+      part.gate ? 'Gate actions' : {wire:'Wire actions',stage:'Column actions',title:'Circuit label actions'}[part.type],
+      circuitPartActions(part));
   }
   function draw() {
     if (!board) return;
+    const view = sequencePreview?.frame.state ?? board;
     const focused = document.activeElement?.closest?.('[data-node]')?.dataset.node;
+    const circuitFocus = circuitTarget(document.activeElement);
+    const focusedPart = focused && circuitFocus && circuitPart(focused,circuitFocus);
+    const focusedWire = document.activeElement?.dataset.wire;
+    const focusedPort = document.activeElement?.dataset.portPlacement;
     world.replaceChildren();
-    const all = board.nodes.map((original) => {
+    cutAnchor = undefined;
+    indexAngles = new Map();
+    const all = sequencePreview ? view.nodes : view.nodes.map((original) => {
       const n = previewProperties(original);
+      if (drag?.mode === 'port' && drag.node === n.id && drag.port)
+        return {...n,axes:n.axes.map(a => a.id === drag.axis ? {...a,port:drag.port} : a)};
       if (!drag || !drag.ids?.has(n.id) || !drag.moved) return n;
       return drag.mode === 'resize'
         ? { ...n, w: Math.max(1, n.w + drag.dx), h: Math.max(1, n.h + drag.dy) }
@@ -413,37 +864,63 @@
     const wires = svg('g', {}, world),
       objects = svg('g', {}, world),
       pins = svg('g', {}, world),
-      g = board.grid;
+      g = view.grid;
     const byIndex = new Map();
-    const dimensions = new Map(board.indices.map(index=>[index.id,index.dim]));
+    const indices = new Map(view.indices.map(index => [index.id,index]));
     for (const n of all)
-      for (const p of ports(n)) {
+      for (const p of ports(n,view)) {
         if (!byIndex.has(p.a.index)) byIndex.set(p.a.index, []);
         byIndex.get(p.a.index).push(p);
       }
+    const outputs = new Set(view.output);
+    const centered = window.AxonquillGeometry.centerAttachments(view.indices,byIndex,outputs,g);
     for (const [id, pts] of byIndex) {
-      const wire = svg('g', { 'data-index': id }, wires);
-      const route = window.AxonquillGeometry.routeIndex(pts, g, board.output.includes(id));
+      const {dim,label:indexLabel} = indices.get(id);
+      const kind = pts.length > 1 ? 'Bond' : 'Open index';
+      const wire = svg('g', {'data-index':id,'data-wire':id,role:'button',tabindex:0,
+        'aria-label':kind + ' · ' + pts.map(p=>p.n.label).join(', ') + ' · dimension ' + dim,
+        'aria-pressed':id === selectedIndex, class:'index-wire'}, wires);
+      const route = window.AxonquillGeometry.routeIndex(pts,g,outputs.has(id),centered.has(id) ? 'center' : undefined);
+      for (const [position,port] of pts.entries()) {
+        indexAngles.set(port.a.id,window.AxonquillGeometry.portAngle(route.anchors[position]));
+      }
       for (const d of route.paths) svg('path', { class: 'bond', d }, wire);
       if (route.junction) svg('circle', { cx:route.junction.x, cy:route.junction.y, r:3.5, class:'junction' }, wire);
       for (const path of wire.querySelectorAll('path'))
         svg('path', { class: 'bond-hit', d: path.getAttribute('d') }, wire);
-      const dim = dimensions.get(id), pos = route.label;
-      const formatted = window.AxonquillGeometry.dimensionText(id,dim,route.openEnd);
+      svg('title',{},wire).textContent = kind + ' · click to select';
+      const pos = route.label;
+      const formatted = window.AxonquillGeometry.dimensionText(id,dim,route.openEnd,indexLabel);
       const text = formatted.length>22 ? formatted.slice(0,20)+'…' : formatted;
       const label = svg('g',{class:'dimension-label','data-dimension':id,'data-index':id,
         role:'button',tabindex:0,'aria-label':'Edit dimension of '+id+', '+dim},pins);
+      label.classList.toggle('selected-index', !sequencePreview && id === selectedIndex);
       const width = Math.max(16,text.length*6.6+6);
-      svg('rect',{x:pos.x-(pos.anchor==='middle'?width/2:3),y:pos.y-12,width,height:14},label);
+      const left = pos.x - (pos.anchor === 'middle' ? width / 2 : 3);
+      svg('rect',{x:left,y:pos.y-12,width,height:14},label);
       svg('text',{x:pos.x,y:pos.y,'text-anchor':pos.anchor},label).textContent=text;
       svg('title',{},label).textContent='Edit dimension · '+dim;
-      if (route.openEnd && board.output.includes(id)) {
+      if (route.openEnd && view.output.includes(id)) {
         const p=pts[0], {x,y}=route.openEnd;
-        svg('circle',{cx:x,cy:y,r:3,class:p.a.id===firstPort?'active-pin':'pin'},pins);
+        svg('circle',{cx:x,cy:y,r:3,class:!sequencePreview && p.a.id===firstPort?'active-pin':'pin'},pins);
         const hit=svg('circle',{cx:x,cy:y,r:7,class:'axis-hit','data-port':p.a.id,'data-owner':p.n.id,
           'data-side':p.a.side,'data-x':x,'data-y':y,'data-index':id,tabindex:0,role:'button',
           'aria-label':'Connect '+p.n.label+' '+p.a.side+' index'},pins);
         svg('title',{},hit).textContent='Drag to a tensor edge or choose two open legs';
+      }
+      if (!sequencePreview && id === selectedIndex) {
+        if (pts.length > 1) cutAnchor = { x: pos.x, right: left + width, y: pos.y - 5 };
+        for (const [i,p] of pts.entries()) {
+          const {x,y} = route.anchors[i];
+          const handle = svg('g',{transform:'translate('+x+' '+y+')',role:'button',tabindex:0,
+            'data-port-placement':p.a.id,'data-owner':p.n.id,'data-side':p.side,
+            'aria-label':'Port placement for '+portLabel(p.n,p.a)+', '+(p.a.port ? 'pinned' : 'Auto'),
+            'aria-haspopup':'dialog',cursor:'grab'},pins);
+          svg('circle',{r:12,fill:'transparent'},handle);
+          svg('rect',{x:-4.5,y:-4.5,width:9,height:9,rx:1,stroke:'var(--accent)',
+            fill:p.a.port?'var(--accent)':'var(--panel)','stroke-width':1.5},handle);
+          svg('title',{},handle).textContent='Drag to pin · click to edit placement';
+        }
       }
     }
     for (const n of all) {
@@ -451,7 +928,7 @@
         y = n.y * g,
         w = n.w * g,
         h = n.h * g,
-        chosen = selection.has(n.id);
+        chosen = !sequencePreview && selection.has(n.id);
       const node = svg(
         'g',
         {
@@ -465,24 +942,27 @@
         },
         objects,
       );
-      if (n.axes) colors(node, appearance(n));
-      svg('title', {}, node).textContent = n.axes ? n.label + ' · ' + appearance(n).label : n.label;
+      const style = appearance(n,view);
+      if (n.axes) colors(node, style);
+      svg('title', {}, node).textContent = n.axes ? n.label + ' · ' + style.label : n.label;
       svg('rect', { x: x - 4, y: y - 4, width: w + 8, height: h + 8, rx: 7, class: 'outline' }, node);
-      nodeBody(n, node, x, y, w, h);
-      nodeContent(n, node, x, y, w, h);
-      if (n.axes) {
+      nodeBody(style.shape, node, x, y, w, h);
+      if (n.kind === 'circuit') drawCircuit(n, node, x, y, g, chosen);
+      else nodeContent(n, node, x, y, w, h, g);
+      if (n.axes && !sequencePreview) {
         const handles = svg('g',{class:'edge-handles'},node);
         for (const p of proposals(n)) {
           const side=p.a.side, x=p.x, y=p.y;
+          const direction = newLegDirection(n,side);
           const h=svg('g',{'data-add-side':side,'data-owner':n.id,'data-side':side,'data-x':x,'data-y':y,
-            transform:'translate('+x+' '+y+')',tabindex:0,role:'button','aria-label':'Add '+side+' index to '+n.label},handles);
+            transform:'translate('+x+' '+y+')',tabindex:0,role:'button','aria-label':'Add '+direction+' index to '+n.label},handles);
           svg('circle',{r:9,class:'edge-touch'},h);
           svg('circle',{r:5.5,class:'edge-dot'},h);
           const plus=icon('plus');
           for (const [key,value] of Object.entries({x:-4,y:-4,width:8,height:8,class:'edge-plus'}))
             plus.setAttribute(key,value);
           h.append(plus);
-          svg('title',{},h).textContent='Add '+side+' index · drag to connect';
+          svg('title',{},h).textContent='Add '+direction+' index · drag to connect';
         }
       }
       if (chosen && selection.size === 1)
@@ -500,13 +980,56 @@
           node,
         );
     }
-    if (focused)
+    if (drag?.mode === 'port' && drag.moved) {
+      const guided = all.find(node => node.id === drag.node);
+      if (guided) drawPortGuide(guided,pins,g);
+    }
+    if (sequencePreview) {
+      for (const control of world.querySelectorAll('[tabindex]')) {
+        control.removeAttribute('tabindex');
+        control.removeAttribute('role');
+        control.removeAttribute('aria-pressed');
+        control.removeAttribute('aria-haspopup');
+      }
+    }
+    if (focused && !sequencePreview)
       [...world.querySelectorAll('[data-node]')]
         .find((e) => e.dataset.node === focused)
         ?.focus({ preventScroll: true });
-    $('empty').hidden = !!board.nodes.length || invalid;
-    $('gridValue').textContent = board.grid + ' px';
+    if (!sequencePreview && focusedPart) focusCircuitPart(focusedPart);
+    if (focusedWire) focusWire(focusedWire);
+    if (focusedPort)
+      [...world.querySelectorAll('[data-port-placement]')].find(el => el.dataset.portPlacement === focusedPort)
+        ?.focus({preventScroll:true});
+    $('empty').hidden = !!view.nodes.length || invalid || !!sequencePreview;
+    $('gridValue').textContent = g + ' px';
+    $('fitSelection').disabled = !selection.size;
+    for (const row of inspector.querySelectorAll('.index-row')) {
+      const angle = indexAngles.get(row.dataset.axis);
+      const field = row.querySelector('[data-index-control="angle"]');
+      if (angle === undefined || document.activeElement === field) continue;
+      field.value = Number(angle.toFixed(1)) % 360;
+      row.querySelector('.index-direction').style.transform = 'rotate(' + angle + 'deg)';
+    }
+    highlightHoveredIndex();
     cameraView();
+  }
+  function positionCutBond() {
+    const width = canvas.clientWidth, height = canvas.clientHeight;
+    const x = cutAnchor && camera.x + cutAnchor.x * camera.z;
+    const y = cutAnchor && camera.y + cutAnchor.y * camera.z;
+    const restoreFocus = document.activeElement === cutBond;
+    cutBond.hidden = !cutAnchor || x < 0 || x > width || y < 0 || y > height;
+    if (cutBond.hidden) {
+      if (restoreFocus) {
+        canvas.focus({preventScroll:true});
+        if (selectedIndex) focusWire(selectedIndex);
+      }
+      return;
+    }
+    const right = dimensionsVisible ? camera.x + cutAnchor.right * camera.z : x;
+    cutBond.style.left = Math.max(4, Math.min(width - 30, right + 4)) + 'px';
+    cutBond.style.top = Math.max(15, Math.min(height - 15, y)) + 'px';
   }
   function button(label, fn, cls = '', tip = label) {
     const b = html('button', cls, label);
@@ -575,90 +1098,166 @@
       y += 3;
     return { x, y };
   }
+  function insertId() {
+    return 'n-' + Array.from(crypto.getRandomValues(new Uint32Array(4)),
+      n => n.toString(16).padStart(8, '0')).join('');
+  }
+  function insertTemplate(id) {
+    const op = {op:'template', template:id};
+    if (insertAt) Object.assign(op, place());
+    apply([op], {fit:true, insertKey:'template:' + id});
+  }
+  function insertFile(kind) {
+    const point = place();
+    pendingFileInserts.set(kind, {key:'object:' + kind, ...point});
+    post(kind === 'plot' ? 'importPlot' : 'addCode', {revision, ...point});
+  }
+  function confirmInserts(nextBoard, nextRevision) {
+    const remember = key => {
+      recentInserts = [key, ...recentInserts.filter(item => item !== key)].slice(0, recentInsertLimit);
+    };
+    if (pendingInsert?.id && nextBoard.nodes.some(node => node.id === pendingInsert.id)) {
+      remember(pendingInsert.key);
+      pendingInsert = undefined;
+    }
+    if (!board || nextRevision === revision || (!pendingFileInserts.size && pendingInsert?.type !== 'template')) return;
+
+    // Host-generated IDs are only observable in the next board state.
+    const oldIds = new Set(board.nodes.map(node => node.id));
+    const added = nextBoard.nodes.filter(node => !oldIds.has(node.id));
+    const appendOnly = nextBoard.nodes.length === oldIds.size + added.length;
+    if (pendingInsert?.type === 'template') {
+      const {key, x, y} = pendingInsert;
+      if (appendOnly && added.length > 1 && added.every(node => node.kind === 'tensor') &&
+          Math.min(...added.map(node => node.x)) === x && Math.min(...added.map(node => node.y)) === y)
+        remember(key);
+      pendingInsert = undefined;
+    }
+    if (appendOnly && added.length === 1) {
+      const [node] = added;
+      const request = pendingFileInserts.get(node.kind);
+      if (request && node.x === request.x && node.y === request.y) remember(request.key);
+    }
+    pendingFileInserts.clear();
+  }
   function insertMenu() {
     if (invalid || !board) return;
     modal('Insert', (body) => {
       const search = html('input', 'insert-search');
       search.type = 'search';
-      search.placeholder = 'Find a component, template or note';
+      search.placeholder = 'Search objects and templates';
       search.setAttribute('aria-label', 'Find an item to insert');
       body.append(search);
       const groups = [];
-      function choices(title, entries) {
+      const entriesByKey = new Map();
+      const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      function choices(title, entries, category) {
         const heading = html('h3', 'group-title', title);
         body.append(heading);
         const list = html('div', 'insert-grid');
-        groups.push({heading,list});
+        const items = [];
+        if (category) groups.push({heading,list,items});
         body.append(list);
-        for (const [id, label, ico, fn, style] of entries) {
+        for (const entry of entries) {
+          const [id, label, ico, fn, style, aliases = ''] = entry;
+          if (category) entriesByKey.set(category + ':' + id, entry);
           const b = button(label, () => {
             close();
             fn(id);
           });
           const glyph = icon(ico);
-          b.dataset.search = (title + ' ' + id + ' ' + label).toLowerCase();
+          items.push({button:b, terms:words([title, id, label, aliases].join(' '))});
           if (style) {colors(glyph, style); glyph.classList.add('notation-icon');}
           b.prepend(glyph);
           list.append(b);
         }
+        return {heading,list};
       }
       choices('Objects', [
         [
           'tensor',
           'Tensor',
           'network',
-          (id) => apply([{ op: 'add', kind: id, ...place() }], { selectNew: true }),
+          kind => apply([{op:'add', kind, id:insertId(), ...place()}],
+            {selectNew:true, insertKey:'object:' + kind}),
         ],
         [
           'note',
           'Note',
           'note',
-          (id) => apply([{ op: 'add', kind: id, text: '', ...place() }], { selectNew: true }),
+          (kind) => {
+            const id = insertId();
+            const operation = { op: 'add', kind, id, text: '', ...place() };
+            const insert = () => {
+              if (invalid) return;
+              if (pending) afterProperties.push(insert);
+              else {
+                insertedNoteId = id;
+                apply([operation], {insertKey:'object:' + kind});
+              }
+            };
+            insert();
+          },
+          undefined,
+          'markdown text math equation latex',
         ],
-        ['plot', 'Plot from data', 'plot', () => post('importPlot', { revision, ...place() })],
-        ['code', 'Code reference', 'code', () => post('addCode', { revision, ...place() })],
-      ]);
+        ['plot', 'Plot from data', 'plot', insertFile],
+        ['code', 'Code reference', 'code', insertFile],
+        ['circuit', 'Blank quantum circuit', 'layers',
+          kind => apply([{op:'add',kind,id:insertId(), ...place()}], {selectNew:true,fit:true,insertKey:'object:' + kind}),
+          undefined, 'qubit gate wire'],
+      ], 'object');
       choices(
-        'Networks',
+        'Network templates',
         Object.entries(templates).map(([id, name]) => [
           id,
           name,
           ['mps', 'mpo'].includes(id) ? 'mps' : icons[id] ? id : 'layers',
-          () => {
-            const op = { op: 'template', template: id };
-            if (insertAt) Object.assign(op, place());
-            apply([op], { fit: true });
-          },
+          insertTemplate,
+          undefined,
+          id === 'circuit' ? 'quantum circuit bell pair qubit measurement' : '',
         ]),
+        'template',
       );
       choices('Tensor components', Object.entries(notation.primitives).map(([id, primitive]) => {
         const style = notation.appearance({notation:primitive.role,axes:[]},undefined,board.tensorShape);
         return [id, primitive.label, style.shape, () =>
-          apply([{op:'primitive', name:id, ...place()}], {selectNew:true}), style];
-      }));
+          apply([{op:'primitive', name:id, id:insertId(), ...place()}],
+            {selectNew:true, insertKey:'primitive:' + id}), style];
+      }), 'primitive');
       const customs = (board.notations || []).map((n) => [
         n.id,
         n.label,
         'network',
-        (kind) => apply([{ op: 'add', kind, label: n.label, ...place() }], { selectNew: true }),
+        kind => apply([{op:'add', kind, id:insertId(), label:n.label, ...place()}],
+          {selectNew:true, insertKey:'notation:' + kind}),
       ]);
-      choices('Notation', [...customs, ['new', 'Define notation', 'plus', defineNotation]]);
+      if (customs.length) choices('Notation', customs, 'notation');
+      const recents = recentInserts.map(key => entriesByKey.get(key)).filter(Boolean);
+      const recent = recents.length ? choices('Recent', recents) : undefined;
+      if (recent) search.after(recent.heading, recent.list);
       const noMatches = html('p','panel-hint','No matching components.');
       noMatches.hidden = true;
-      body.append(noMatches);
+      const footer = html('footer', 'group');
+      footer.append(button('Define notation', () => {
+        close();
+        defineNotation();
+      }, 'field-apply'));
+      body.append(noMatches, footer);
       search.addEventListener('input', () => {
-        const query = search.value.trim().toLowerCase().split(/\s+/);
+        const query = words(search.value);
         let any = false;
-        for (const {heading,list} of groups) {
-          const items = [...list.children];
-          for (const item of items) item.hidden = !query.every(word => item.dataset.search.includes(word));
-          heading.hidden = list.hidden = items.every(item => item.hidden);
+        if (recent) recent.heading.hidden = recent.list.hidden = Boolean(search.value.trim());
+        for (const {heading,list,items} of groups) {
+          for (const {button,terms} of items)
+            button.hidden = !query.every(word => terms.some(term => term.startsWith(word)));
+          heading.hidden = list.hidden = items.every(item => item.button.hidden);
           if (!list.hidden) any = true;
         }
-        noMatches.hidden = !any;
+        noMatches.hidden = any;
       });
       search.addEventListener('keydown', e => {
-        const match = body.querySelector('.insert-grid button:not([hidden])');
+        const match = body.querySelector('.insert-grid:not([hidden]) button:not([hidden])');
         if (!match || !['Enter','ArrowDown'].includes(e.key)) return;
         e.preventDefault();
         if (e.key === 'Enter') match.click(); else match.focus();
@@ -722,13 +1321,14 @@
     };
   }
   function axisDialog(n, mode) {
-    modal(mode === 'split' ? 'Split tensor' : 'Fuse open axes', (body) => {
-      submitForm(
+    const split = mode === 'split';
+    modal(split ? 'Split tensor' : 'Fuse open axes', (body) => {
+      const form = submitForm(
         body,
-        mode === 'split' ? 'Split tensor' : 'Fuse axes',
+        split ? 'Split tensor' : 'Fuse axes',
         (form) => {
           const method =
-            mode === 'split'
+            split
               ? field(form, 'Factorization', 'svd', 'select', [
                   ['svd', 'SVD'],
                   ['qr', 'QR'],
@@ -738,7 +1338,7 @@
             html(
               'p',
               'panel-hint',
-              mode === 'split'
+              split
                 ? 'Select the axes for the left factor. The other axes go to the right factor.'
                 : 'Select at least two open axes.',
             ),
@@ -746,42 +1346,107 @@
           const inputs = [];
           for (const a of n.axes) {
             const v = axisDetails(n, a);
-            if (mode === 'fuse' && !v.open) continue;
+            if (!split && !v.open) continue;
             const label = html('label', 'check-row'),
               cb = html('input');
             cb.type = 'checkbox';
             cb.value = a.id;
+            cb.setAttribute('aria-describedby', 'axisDialogMessage');
             inputs.push(cb);
             label.append(cb, document.createTextNode(v.label + ' · ' + v.info));
             form.append(label);
           }
-          return { method, inputs };
+          const message = html('p', 'panel-hint error');
+          message.id = 'axisDialogMessage';
+          message.setAttribute('role', 'alert');
+          message.hidden = true;
+          form.append(message);
+          const showMessage = (text) => {
+            message.hidden = !text;
+            message.textContent = text;
+          };
+          form.addEventListener('change', () => showMessage(''));
+          return { method, inputs, showMessage };
         },
-        ({ method, inputs }) => {
+        ({ method, inputs, showMessage }) => {
+          const submit = form.querySelector('[type="submit"]');
+          if (submit.disabled) return;
           const ids = inputs.filter((i) => i.checked).map((i) => i.value);
-          if (
-            (mode === 'split' && (ids.length === 0 || ids.length === n.axes.length)) ||
-            (mode === 'fuse' && ids.length < 2)
-          ) {
-            const target = inputs[0];
-            if (target) {
-              target.setCustomValidity(
-                'Choose ' + (mode === 'split' ? 'some, but not all, axes.' : 'at least two axes.'),
-              );
-              target.reportValidity();
-              target.setCustomValidity('');
+          const operation = split
+            ? { op: 'split', id: n.id, left: ids, method: method.value }
+            : { op: 'fuse', id: n.id, axes: ids };
+          let matchesResult;
+          let before;
+          const isOpen = () => form.closest('dialog')?.open;
+          const reject = (message) => {
+            axisSubmission = undefined;
+            submit.disabled = false;
+            if (!isOpen()) return;
+            showMessage(message);
+            if (!form.contains(document.activeElement)) submit.focus();
+          };
+          axisSubmission = {
+            reject,
+            confirm: (nextBoard) => {
+              // A rejection also sends a board snapshot. Wait for the actual transform.
+              if (!matchesResult?.(nextBoard)) return;
+              axisSubmission = undefined;
+              if (split) {
+                editSelectionAfter = before;
+                autoFitAfter = true;
+              }
+              if (isOpen()) close();
+            },
+          };
+          const send = () => {
+            if (!isOpen()) {
+              axisSubmission = undefined;
+              return;
             }
-            return;
-          }
-          close();
-          apply(
-            [
-              mode === 'split'
-                ? { op: 'split', id: n.id, left: ids, method: method.value }
-                : { op: 'fuse', id: n.id, axes: ids },
-            ],
-            { selectNew: mode === 'split', fit: mode === 'split' },
-          );
+            if (invalid) {
+              reject('Fix the board JSON before retrying.');
+              return;
+            }
+            const current = board.nodes.find((node) => node.id === n.id);
+            if (!current?.axes) {
+              reject('This tensor is no longer available. Close this dialog and select a tensor.');
+              return;
+            }
+            if (ids.some(id => !current.axes.some(axis =>
+              axis.id === id && (split || axisDetails(current, axis).open)))) {
+              reject('A selected axis is unavailable. Change your selection or reopen this dialog for the current axes.');
+              return;
+            }
+            if (split ? (!ids.length || ids.length === current.axes.length) : ids.length < 2) {
+              reject(split ? 'Choose some, but not all, axes.' : 'Choose at least two axes.');
+              return;
+            }
+            if (pending || flushProperties()) {
+              afterProperties.push(send);
+              return;
+            }
+            before = new Set(board.nodes.map(node => node.id));
+            const right = current.axes.map(axis => axis.id).filter(id => !ids.includes(id));
+            matchesResult = ({ nodes }) => {
+              const original = nodes.find(node => node.id === n.id);
+              if (!split) return original?.axes?.some(axis =>
+                axis.factors?.length === ids.length && axis.factors.every((factor, i) => factor.axis.id === ids[i]));
+              if (original) return false;
+              const factors = nodes.filter(node => !before.has(node.id) && node.axes);
+              const factorFor = (partition) => factors.find(node =>
+                partition.every(id => node.axes.some(axis => axis.id === id)));
+              const left = factorFor(ids);
+              const last = factorFor(right);
+              if (!left || !last || left === last) return false;
+              const directBond = left.axes.some(axis => !ids.includes(axis.id) &&
+                last.axes.some(other => other.index === axis.index));
+              return directBond === (operation.method === 'qr');
+            };
+            apply([operation]);
+          };
+          showMessage('');
+          submit.disabled = true;
+          send();
         },
       );
     });
@@ -794,10 +1459,10 @@
         (f) => {
           const side = field(
             f,
-            'Side',
-            'bottom',
+            'Direction',
+            newLegDirection(n,'bottom'),
             'select',
-            ['top', 'right', 'bottom', 'left'].map((s) => [s, s[0].toUpperCase() + s.slice(1)]),
+            directionOptions(),
           );
           const dim = field(f, 'Dimension', '2');
           dim.required = true;
@@ -859,14 +1524,16 @@
     propertyBatch = undefined;
     return conflict;
   }
-  function documentAction(action) {
-    if (pending || flushProperties()) afterProperties.push(() => documentAction(action));
-    else post(action);
+  function documentAction(action, details) {
+    if (sequencePreview) return;
+    if (pending || flushProperties()) afterProperties.push(() => documentAction(action, details));
+    else post(action, action === 'pickSource' ? {...details,revision} : details);
   }
+  let geometryOpen = false;
   function details(n) {
     const f = html('form', 'fields');
     inspector.append(f);
-    const fields = { label: field(f, 'Label', n.label) };
+    const fields = n.kind === 'circuit' ? {} : {label:field(f,'Label',n.label)};
     if (n.axes) {
       const definition = board.notations.find((custom) => custom.id === n.kind);
       const options = Object.entries(notation.roles).map(([id, role]) => [id, role.label]);
@@ -879,19 +1546,28 @@
       }
     }
     if (n.kind === 'code') {
-      fields.path = field(f, 'Workspace path', n.path);
+      fields.path = field(f, n.pathBase === 'absolute' ? 'File path' :
+        n.pathBase === 'board' ? 'Path from board folder' : 'Workspace path', n.path);
       fields.symbol = field(f, 'Symbol', n.symbol || '');
+      f.append(button('Choose source file…',() => documentAction('pickSource',{id:n.id})));
     }
     if (n.kind === 'plot') {
       fields.xLabel = field(f, 'Horizontal axis', n.xLabel || '');
       fields.yLabel = field(f, 'Vertical axis', n.yLabel || '');
     }
+    const geometry = html('details', 'geometry-fields');
+    geometry.open = geometryOpen;
+    geometry.addEventListener('toggle', () => {
+      if (geometry.isConnected) geometryOpen = geometry.open;
+    });
+    geometry.append(html('summary', '', 'Geometry'));
+    f.append(geometry);
     for (const [a, b] of [
       ['w', 'h'],
       ['x', 'y'],
     ]) {
       const row = html('div', 'row');
-      f.append(row);
+      geometry.append(row);
       for (const k of [a, b]) {
         const label = { w: 'Width (cells)', h: 'Height (cells)', x: 'X (cells)', y: 'Y (cells)' }[k];
         fields[k] = field(row, label, n[k], 'number');
@@ -909,9 +1585,26 @@
     for (const [key, input] of Object.entries(fields)) {
       input.dataset.key = key;
       const previous = drafts.get(n.id)?.get(key);
+      const hint = input.type === 'number' ? html('small','field-error') : null;
+      if (hint) {
+        hint.id = 'property-error-' + key;
+        hint.hidden = true;
+        input.parentElement.append(hint);
+        input.setAttribute('aria-describedby',hint.id);
+      }
+      function showValidity(valid) {
+        input.setAttribute('aria-invalid',String(!valid));
+        if (hint) {
+          hint.hidden = valid;
+          if (!valid) {
+            hint.textContent = (key === 'w' || key === 'h' ? 'Enter a positive whole number.' : 'Enter a whole number.')
+              + ' The board still uses ' + input.dataset.initial + '.';
+          }
+        }
+      }
       if (previous) {
         input.value = previous.raw;
-        input.setAttribute('aria-invalid', String(!previous.valid));
+        showValidity(previous.valid);
         if (previous.conflict)
           input.setAttribute('aria-description', 'Changed elsewhere. Edit to replace, or press Escape to reload.');
       }
@@ -927,7 +1620,7 @@
         else edits.set(key, {value, valid, raw:input.value, base:node[key], label:input.getAttribute('aria-label')});
         if (!edits.size) drafts.delete(n.id);
         input.removeAttribute('aria-description');
-        input.setAttribute('aria-invalid', String(!valid));
+        showValidity(valid);
         draw();
         clearTimeout(propertyTimer);
         if (!e.isComposing) propertyTimer = setTimeout(flushProperties, input.tagName === 'SELECT' ? 0 : 450);
@@ -949,7 +1642,7 @@
           edits.delete(key);
           if (!edits.size) drafts.delete(n.id);
           input.value = input.dataset.initial;
-          input.setAttribute('aria-invalid', 'false');
+          showValidity(true);
           notice('');
           draw();
         }
@@ -958,118 +1651,367 @@
   }
   function transformActions(n) {
     if (!n.axes || n.axes.length < 2) return [];
-    const actions = [['Split', () => axisDialog(n, 'split')]];
+    const actions = [['Split', () => axisDialog(n, 'split'), '', 'split']];
     if (n.axes.filter((a) => axisDetails(n, a).open).length >= 2)
-      actions.push(['Fuse', () => axisDialog(n, 'fuse')]);
+      actions.push(['Fuse', () => axisDialog(n, 'fuse'), '', 'fuse']);
     if (new Set(n.axes.map((a) => a.index)).size < n.axes.length)
-      actions.push(['Trace', () => apply([{ op: 'contract', ids: [n.id] }], { selectNew: true })]);
+      actions.push(['Trace', () => apply([{ op: 'contract', ids: [n.id] }], { selectNew: true }), '', 'trace']);
     return actions;
   }
-  function selectionActions(nodes) {
+  function selectedNodes() {
+    return board?.nodes.filter((n) => selection.has(n.id)) || [];
+  }
+  function selectionActionGroups(nodes) {
+    if (!nodes.length) return [];
     const ids = nodes.map((n) => n.id);
-    const actions = [];
-    if (nodes.length > 1 && nodes.every((n) => n.axes))
-      actions.push(['Contract', () => apply([{ op: 'contract', ids }], { selectNew: true })]);
-    actions.push(
-      ['Duplicate', () => apply([{ op: 'clone', ids }], { selectNew: true, fit: true })],
-      ['Delete', () => apply([{ op: 'delete', ids }]), 'danger'],
-    );
-    return actions;
+    const edit = [], transform = [];
+    if (nodes.length === 1) {
+      const [n] = nodes;
+      const label = n.kind === 'equation' || n.kind === 'note' ? 'Edit ' + n.kind : 'Edit properties';
+      edit.push([label, () => editObject(n), '', 'edit']);
+      if (n.kind === 'code' && n.path.trim()) edit.push(['Open code', () => documentAction('openCode', { id:n.id }), '', 'code']);
+      if (n.kind === 'plot' && n.path.trim()) edit.push(['Refresh from file', () => refreshPlotAction(n.id), '', 'refresh']);
+      if (n.axes) edit.push(['Add index', () => addLeg(n), '', 'plus']);
+      transform.push(...transformActions(n));
+    } else {
+      if (nodes.every((n) => n.axes))
+        transform.push(['Contract', () => apply([{ op: 'contract', ids }], { selectNew: true }), '', 'contract']);
+      transform.push(['Align & Distribute', () => alignMenu(ids)]);
+    }
+    return [edit, transform,
+      [['Copy', () => clipboardAction('copy')], ['Cut', () => clipboardAction('cut')], ['Paste', () => clipboardAction('paste')]],
+      [['Duplicate', () => apply([{ op: 'clone', ids }], { selectNew: true, fit: true })],
+        ['Delete', () => apply([{ op: 'delete', ids }]), 'danger']]];
+  }
+  const selectionMenu = $('selectionMenu');
+  let toolbarActions = [];
+  function renderSelectionTools(groups) {
+    const actions = groups.flat();
+    const direct = actions.filter(([, , , glyph]) => glyph);
+    const existing = [...$('selectionTools').querySelectorAll('[data-selection-action]')];
+    const focused = document.activeElement;
+    selectionMenu.hidden = !actions.length;
+    if (direct.length !== existing.length || direct.some(([label], i) => label !== existing[i].getAttribute('aria-label'))) {
+      for (const b of existing) b.remove();
+      for (const [label, , variant, glyph] of direct) {
+        const b = button('', () => toolbarActions.find(([name]) => name === label)?.[1](), ('square ' + (variant ?? '')).trim(), label);
+        b.dataset.selectionAction = glyph;
+        b.setAttribute('aria-label', label);
+        if (glyph === 'contract') b.id = 'contractSelection';
+        b.append(icon(glyph));
+        selectionMenu.before(b);
+      }
+      if (existing.includes(focused)) {
+        const replacement = [...$('selectionTools').querySelectorAll('[data-selection-action]')]
+          .find(b => b.dataset.selectionAction === focused.dataset.selectionAction);
+        (replacement || (selectionMenu.hidden ? canvas : selectionMenu)).focus({preventScroll:true});
+      }
+    }
+    if (selectionMenu.hidden && focused === selectionMenu) canvas.focus({preventScroll:true});
+    toolbarActions = direct;
+  }
+  function alignMenu(ids) {
+    const owner = document.activeElement;
+    const align = (label, axis, anchor) => [label, () => arrangeSelection({op:'align', ids, axis, anchor})];
+    const distribute = (label, axis) => [label, () => arrangeSelection({op:'distribute', ids, axis})];
+    const {left, bottom} = owner.getBoundingClientRect();
+    showMenu('Align & Distribute', [
+      [align('Align left', 'x', 'start'), align('Align horizontal centers', 'x', 'center'), align('Align right', 'x', 'end')],
+      [align('Align top', 'y', 'start'), align('Align vertical centers', 'y', 'center'), align('Align bottom', 'y', 'end')],
+      ids.length >= 3 ? [distribute('Distribute horizontally', 'x'), distribute('Distribute vertically', 'y')] : [],
+    ], left, bottom, owner);
+  }
+  function arrangeSelection(op) {
+    if (flushProperties() || propertyBatch) {
+      afterProperties.push(() => arrangeSelection(op));
+      return;
+    }
+    const ids = new Set(op.ids);
+    const nodes = board.nodes.filter(node => ids.has(node.id));
+    if (nodes.length !== op.ids.length) return;
+    const changes = window.AxonquillGeometry.arrangement(nodes, op);
+    if (!changes) {
+      notice('There is not enough space between the outer objects to distribute without overlap.', true);
+      return;
+    }
+    if (changes.length) apply([op]);
+    else notice(op.op === 'align' ? 'Objects are already aligned.' : 'Objects are already evenly spaced.');
+  }
+  function refreshPlotAction(id) {
+    if (flushProperties() || propertyBatch) {
+      afterProperties.push(() => refreshPlotAction(id));
+      return;
+    }
+    if (pending) return;
+    pending = true;
+    post('refreshPlot',{id,revision});
   }
   function properties() {
+    const scroll = inspector.hidden || $('sidebar').hidden ? sidebarScroll.inspector : inspector.scrollTop;
+    const active = document.activeElement;
+    const activeRow = active?.closest('.index-row');
+    renderProperties();
+    updateSidebar();
+    if (!inspector.hidden) {
+      inspector.scrollTop = scroll || 0;
+      if (activeRow && !inspector.contains(activeRow)) {
+        const row = [...inspector.querySelectorAll('.index-row')].find(item => item.dataset.axis === activeRow.dataset.axis);
+        const control = active.dataset.indexControl && row?.querySelector('[data-index-control="' + active.dataset.indexControl + '"]');
+        (control && !control.disabled ? control : row || inspector.querySelector('.index-fields summary'))?.focus({preventScroll:true});
+      }
+    }
+  }
+  function indexOccurrences(id) {
+    return board.nodes.flatMap(node => (node.axes || []).filter(axis => axis.index === id).map(axis => ({node,axis})));
+  }
+  function syncIndexRows() {
+    const rows = [...inspector.querySelectorAll('.index-row')];
+    const active = rows.find(row => row.dataset.axis === indexInspectorAxis && row.dataset.index === selectedIndex)
+      ?? rows.find(row => row.dataset.index === selectedIndex);
+    rows.forEach((row, i) => {
+      const current = row === active;
+      if (current) row.setAttribute('aria-current','true');
+      else row.removeAttribute('aria-current');
+      row.tabIndex = row === active || (!active && i === 0) ? 0 : -1;
+    });
+  }
+  function focusIndexRow(node, axis) {
+    if (selectedIndex === axis.index && indexInspectorAxis === axis.id) return;
+    selectedIndex = axis.index;
+    indexInspectorNode = node.id;
+    indexInspectorAxis = axis.id;
+    post('selection',{ids:[],index:axis.index});
+    renderSelectionTools(indexActionGroups(axis.index));
+    syncIndexRows();
+    draw();
+  }
+  function indexIcon(key, label, run, variant = '') {
+    const control = button('',run,'index-icon ' + variant,label);
+    control.setAttribute('aria-label',label);
+    control.append(icon(key));
+    return control;
+  }
+  function submitIndexEdit(operation) {
+    if (pending || flushProperties()) {
+      afterProperties.push(() => submitIndexEdit(operation));
+      return;
+    }
+    apply([operation]);
+  }
+  function connectIndexMenu(axis, dim, trigger) {
+    const occurrences = new Map();
+    for (const node of board.nodes) for (const candidate of node.axes || []) {
+      occurrences.set(candidate.index,(occurrences.get(candidate.index) || 0) + 1);
+    }
+    const dimensions = new Map(board.indices.map(index => [index.id,index.dim]));
+    const outputs = new Set(board.output);
+    const compatible = board.nodes.flatMap(node => (node.axes || [])
+      .filter(candidate => candidate.id !== axis.id && outputs.has(candidate.index) &&
+        dimensions.get(candidate.index) === dim && occurrences.get(candidate.index) === 1)
+      .map(candidate => [portLabel(node,candidate), () => {
+        submitIndexEdit({op:'connect',a:axis.id,b:candidate.id,attachment:'center'});
+      }]));
+    const {left,bottom} = trigger.getBoundingClientRect();
+    showMenu('Connect index',[compatible,[['Connect on canvas', () => connectPort(axis.id)]]],left,bottom,trigger);
+  }
+  function renderIndices(node) {
+    const section = html('details','geometry-fields index-fields');
+    section.open = indicesOpen;
+    section.addEventListener('toggle', () => {
+      if (section.isConnected) indicesOpen = section.open;
+    });
+    const title = html('summary','','Indices');
+    title.append(html('span','index-count',String(node.axes.length)));
+    section.append(title);
+    const list = html('div','index-list');
+    section.append(list);
+    inspector.append(section);
+    for (const [position,axis] of node.axes.entries()) {
+      const index = board.indices.find(item => item.id === axis.index);
+      const peers = indexOccurrences(index.id).filter(item => item.axis.id !== axis.id);
+      const name = 'Index ' + (position+1);
+      const row = html('div','index-row');
+      row.dataset.axis = axis.id;
+      row.dataset.index = index.id;
+      row.setAttribute('role','group');
+      row.setAttribute('aria-label',name);
+      const angle = axis.port?.angle ?? indexAngles.get(axis.id) ?? 0;
+      const arrow = icon('indexDirection');
+      arrow.classList.add('index-direction');
+      arrow.style.transform = 'rotate(' + angle + 'deg)';
+      const angleBox = html('div','index-angle');
+      function input(key,label,value,commit) {
+        const field = html('input');
+        field.dataset.indexControl = key;
+        field.setAttribute('aria-label',label);
+        field.title = label;
+        field.value = value;
+        field.addEventListener('input', () => field.setCustomValidity(''));
+        field.addEventListener('change', () => {
+          const next = field.value.trim();
+          try { commit(next); }
+          catch (error) {
+            field.setCustomValidity(error.message);
+            field.reportValidity();
+          }
+        });
+        field.addEventListener('keydown', event => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            field.blur();
+            field.focus();
+          } else if (event.key === 'Escape') {
+            event.stopPropagation();
+            field.value = value;
+            field.setCustomValidity('');
+          }
+        });
+        return field;
+      }
+      const angleInput = input('angle',name + ' angle, degrees clockwise from top',Number(angle.toFixed(1)) % 360, value => {
+        const degrees = Number(value);
+        if (!value || !Number.isFinite(degrees) || degrees < 0 || degrees >= 360) {
+          throw new Error('Enter an angle from 0 up to 360 degrees.');
+        }
+        if (degrees !== angle) submitIndexEdit({op:'setPort',axis:axis.id,port:{angle:degrees}});
+      });
+      angleInput.inputMode = 'decimal';
+      const unit = html('span','','°');
+      unit.setAttribute('aria-hidden','true');
+      const reset = indexIcon('resetPort',axis.port ? 'Restore automatic angle' : 'Auto is active',
+        () => submitIndexEdit({op:'setPort',axis:axis.id,port:null}));
+      reset.dataset.indexControl = 'auto';
+      reset.disabled = !axis.port;
+      angleBox.append(angleInput,unit,reset);
+      const label = input('label',name + ' label',index.label ?? '', value => {
+        if (value !== (index.label ?? '')) submitIndexEdit({op:'setIndexLabel',index:index.id,label:value});
+      });
+      label.placeholder = name;
+      const dim = input('dimension',name + ' dimension',String(index.dim), value => {
+        const parsed = Number(value);
+        const dimension = Number.isNaN(parsed) ? value : parsed;
+        if (!value || (typeof dimension === 'number' && (!Number.isSafeInteger(dimension) || dimension < 1))) {
+          throw new Error('Use a positive integer or a symbolic dimension.');
+        }
+        if (dimension !== index.dim) submitIndexEdit({op:'setDimension',index:index.id,dim:dimension,expected:index.dim});
+      });
+      let connection;
+      if (peers.length) {
+        const names = peers.map(item => item.node.label).join(', ');
+        connection = indexIcon('disconnectIndex','Disconnect ' + name + ' from ' + names,
+          () => submitIndexEdit({op:'disconnect',axis:axis.id}), 'index-peer');
+        const peerLabel = html('span','index-peer-label',peers.length === 1 ? names : peers.length + ' links');
+        peerLabel.setAttribute('aria-hidden','true');
+        connection.append(peerLabel);
+      } else {
+        connection = indexIcon('connectIndex','Connect ' + name,() => connectIndexMenu(axis,index.dim,connection));
+        connection.disabled = !board.output.includes(index.id);
+        connection.setAttribute('aria-haspopup','menu');
+      }
+      connection.dataset.indexControl = 'connection';
+      const remove = indexIcon('deleteIndex','Delete ' + name + (peers.length ? ' and its connected axes' : ''),
+        () => submitIndexEdit({op:'deleteIndex',index:index.id}),'danger');
+      remove.dataset.indexControl = 'delete';
+      row.append(arrow,angleBox,label,dim,connection,remove);
+      if (axis.factors) {
+        const unfuse = button('Unfuse',() => submitIndexEdit({op:'unfuse',id:node.id,axis:axis.id}),'index-unfuse');
+        unfuse.dataset.indexControl = 'unfuse';
+        row.append(unfuse);
+      }
+      row.addEventListener('focusin',() => focusIndexRow(node,axis));
+      row.addEventListener('click',event => {
+        if (!event.target.closest('input,button')) row.focus({preventScroll:true});
+      });
+      row.addEventListener('pointerenter',() => {
+        hoveredIndex = index.id;
+        highlightHoveredIndex();
+      });
+      row.addEventListener('pointerleave',() => {
+        hoveredIndex = undefined;
+        highlightHoveredIndex();
+      });
+      row.addEventListener('keydown',event => {
+        if (event.target !== row || !['ArrowUp','ArrowDown','Home','End'].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const target = {ArrowUp:row.previousElementSibling,ArrowDown:row.nextElementSibling,
+          Home:list.firstElementChild,End:list.lastElementChild}[event.key];
+        target?.focus();
+      });
+      list.append(row);
+    }
+    syncIndexRows();
+  }
+  function highlightHoveredIndex() {
+    for (const wire of world.querySelectorAll('[data-wire]')) {
+      wire.classList.toggle('wire-hovered',wire.dataset.wire === hoveredIndex);
+    }
+  }
+  function renderProperties() {
+    geometryOpen = inspector.querySelector('.geometry-fields:not(.index-fields)')?.open ?? geometryOpen;
+    indicesOpen = inspector.querySelector('.index-fields')?.open ?? indicesOpen;
     inspector.replaceChildren();
-    const nodes = board?.nodes.filter((n) => selection.has(n.id)) || [];
-    inspector.hidden = nodes.length === 0 || invalid;
-    if (inspector.hidden) return;
-    const n = nodes[0],
-      single = nodes.length === 1;
+    const nodes = selectedNodes();
+    const index = board?.indices.find(index => index.id === selectedIndex);
+    renderSelectionTools(currentSelectionActions());
+    if (index && !invalid && !nodes.length) {
+      const occurrences = board.nodes.flatMap(node => (node.axes || [])
+        .filter(axis => axis.index === index.id).map(axis => ({node,axis})));
+      const heading = html('div','sectionhead');
+      const dismiss = button('Deselect', () => { selected([]); canvas.focus(); });
+      dismiss.setAttribute('aria-label','Deselect index');
+      heading.append(html('h2','',occurrences.length > 1 ? 'Bond' : 'Open index'),dismiss);
+      inspector.append(heading);
+      const settings = group(inspector, 'Index properties');
+      const output = button('Keep as output', () => toggleIndexOutput(index.id));
+      output.setAttribute('aria-pressed',String(board.output.includes(index.id)));
+      settings.append(output);
+      const owner = occurrences.find(item => item.node.id === indexInspectorNode)?.node ?? occurrences[0]?.node;
+      if (owner) renderIndices(owner);
+      return;
+    }
+    if (nodes.length !== 1 || invalid) {
+      inspector.append(html('p','panel-hint','Select one canvas object or index to view its properties.'));
+      return;
+    }
+    const [n] = nodes;
     const head = html('div', 'sectionhead');
     head.append(
       html(
         'h2',
         '',
-        single
-          ? board.notations.find((t) => t.id === n.kind)?.label || n.kind[0].toUpperCase() + n.kind.slice(1)
-          : nodes.length + ' selected',
+        board.notations.find((t) => t.id === n.kind)?.label || n.kind[0].toUpperCase() + n.kind.slice(1),
       ),
     );
-    const dismiss = button(
-      '×',
-      () => {
-        selected([]);
-        canvas.focus();
-      },
-      'square',
-      'Deselect',
-    );
-    dismiss.setAttribute('aria-label', 'Deselect');
-    head.append(dismiss);
+    const actions = html('div', 'inspector-actions');
+    actions.append(inspectorIcon('fit', 'Fit selection', fitSelected), inspectorIcon('close', 'Deselect', () => {
+      selected([]);
+      canvas.focus();
+    }));
+    head.append(actions);
     inspector.append(head);
-    if (single) {
-      details(n);
-      if (n.kind === 'code')
-        inspector.append(button('Open code', () => post('openCode', { id: n.id }), 'field-apply'));
-      if (n.axes) {
-        const axes = group(inspector, 'Indices · ' + n.axes.length);
-        if (n.axes.length)
-          axes.append(
-            html(
-              'p',
-              'panel-hint',
-              firstPort ? 'Choose another open index.' : 'Select an open index to connect it.',
-            ),
-          );
-        for (const a of n.axes) {
-          const { label, info, open } = axisDetails(n, a);
-          const row = button(
-            label,
-            () => {
-              if (open) {
-                connectPort(a.id);
-                return;
-              }
-              modal('Connected index', (b) => {
-                b.append(
-                  html('p', 'panel-hint', info),
-                  button(
-                    'Disconnect this axis',
-                    () => {
-                      close();
-                      apply([{ op: 'disconnect', axis: a.id }]);
-                    },
-                    'field-apply',
-                  ),
-                );
-              });
-            },
-            'axis-row',
-          );
-          row.append(html('small', '', info));
-          row.setAttribute('aria-pressed', String(firstPort === a.id));
-          axes.append(row);
-          if (a.factors)
-            axes.append(
-              button('Unfuse ' + label, () => apply([{ op: 'unfuse', id: n.id, axis: a.id }]), 'field-apply'),
-            );
-        }
-        axes.append(button('Add index', () => addLeg(n), 'field-apply'));
-        const transforms = transformActions(n);
-        if (transforms.length) {
-          const s = group(inspector, 'Transform'),
-            actions = html('div', 'actions');
-          s.append(actions);
-          actions.append(...transforms.map((action) => button(...action)));
-        }
+    details(n);
+    if (n.kind === 'plot') {
+      const source = group(inspector, 'Data source');
+      source.append(html('p','panel-hint', n.path || 'Snapshot has no linked file.'));
+      if (n.xColumn && n.yColumn) {
+        source.append(html('p','panel-hint','Columns: ' + n.xColumn + ' → ' + n.yColumn));
       }
+      source.append(button('Choose data file…',() => documentAction('pickSource',{id:n.id})));
     }
-    const groupEl = group(inspector, 'Selection'),
-      actions = html('div', 'actions');
-    groupEl.append(actions);
-    actions.append(...selectionActions(nodes).map((action) => button(...action)));
+    if (!n.axes) return;
+    renderIndices(n);
+  }
+  function inspectorIcon(glyph, label, run) {
+    const control = button('', run, 'square', label);
+    control.setAttribute('aria-label', label);
+    control.append(icon(glyph));
+    return control;
   }
   function setTool(value) {
     tool = value;
-    canvas.classList.toggle('hand', tool === 'hand' || space);
+    canvas.classList.toggle('hand', !!sequencePreview || tool === 'hand' || space);
     for (const id of ['select', 'hand']) $(id).setAttribute('aria-pressed', String(tool === id));
   }
   function focusNode(id) {
@@ -1102,21 +2044,131 @@
     canvas.classList.remove('dragging', 'selecting');
     world.querySelector('.edge-preview')?.remove();
     world.querySelector('.edge-target')?.classList.remove('edge-target');
+    world.querySelector('.circuit-drop')?.remove();
   }
+  function circuitDrop(d, event) {
+    const node = circuitNode(d.part.node);
+    const gate = node?.gates.find(item => item.id === d.part.gate);
+    if (!gate) return;
+    const grid = board.grid;
+    const layout = window.AxonquillCircuit.layoutCircuit(node,grid);
+    const pointer = cell(event);
+    const column = layout.columnAt((pointer.x-node.x)*grid);
+    const row = layout.wireAt((pointer.y-node.y)*grid);
+    const wire = node.wires[row];
+    if (column === null || !wire) return;
+    const {endpoint,index} = d.part;
+    const from = endpoint === 'control' ? gate.controls[index].wire : endpoint === 'condition' ? gate.condition.wire
+      : endpoint === 'bit' ? gate.bit : gate.targets[endpoint === 'target' ? index : 0];
+    const oldRow = node.wires.findIndex(item => item.id === from);
+    if (column === gate.col && row === oldRow) return;
+    const endpointWires = [...gate.targets,...(gate.controls ?? []).map(control => control.wire)];
+    if (wire.kind !== node.wires[oldRow].kind || (wire.id !== from && endpointWires.includes(wire.id) && endpoint)) return;
+    return {column,wire:wire.id,row,offset:row-oldRow};
+  }
+  function previewCircuitDrop(d, event) {
+    world.querySelector('.circuit-drop')?.remove();
+    const drop = circuitDrop(d,event);
+    if (!drop) return;
+    const node = circuitNode(d.part.node);
+    const grid = board.grid;
+    const layout = window.AxonquillCircuit.layoutCircuit(node,grid);
+    const cx = node.x*grid + layout.xForColumn(drop.column);
+    const cy = node.y*grid + layout.yForWire(drop.row);
+    svg('circle',{class:'circuit-drop',cx,cy,r:grid/3},world);
+  }
+  function moveCircuitPart(part, drop) {
+    const node = circuitNode(part.node);
+    const gate = node?.gates.find(item => item.id === part.gate);
+    if (!gate || !drop) return;
+    const {endpoint,index} = part;
+    const changes = {col:drop.column};
+    if (endpoint === 'target') changes.targets = gate.targets.map((wire,i) => i === index ? drop.wire : wire);
+    else if (endpoint === 'control') changes.controls = gate.controls.map((control,i) =>
+      i === index ? {...control,wire:drop.wire} : control);
+    else if (endpoint === 'condition') changes.condition = {...gate.condition,wire:drop.wire};
+    else if (endpoint === 'bit') changes.bit = drop.wire;
+    else if (drop.offset) {
+      function shift(id) {
+        const i = node.wires.findIndex(item => item.id === id);
+        const wire = node.wires[i + drop.offset];
+        if (wire?.kind !== node.wires[i].kind) throw new Error('Move the gate to matching wire types or drag its endpoints separately.');
+        return wire.id;
+      }
+      try {
+        changes.targets = gate.targets.map(shift);
+        if (gate.controls) changes.controls = gate.controls.map(control => ({...control,wire:shift(control.wire)}));
+        if (gate.condition) changes.condition = {...gate.condition,wire:shift(gate.condition.wire)};
+        if (gate.bit) changes.bit = shift(gate.bit);
+      } catch (error) {
+        notice(error.message,true);
+        return;
+      }
+    }
+    circuitAction(part,'updateCircuitGate',{gateId:gate.id,changes});
+  }
+  function nudgeCircuitPart(part, dx, dy) {
+    const node = circuitNode(part.node);
+    if (node && part.type === 'slot') {
+      const layout = window.AxonquillCircuit.layoutCircuit(node,board.grid);
+      const first = node.wires.findIndex(wire => wire.id === part.row);
+      for (let row = first + dy, col = part.column + dx;
+        node.wires[row] && col >= 0 && col < layout.columnCount; row += dy, col += dx) {
+        const next = circuitTargetFor({...part,row:node.wires[row].id,column:col});
+        if (!next) continue;
+        for (const slot of next.closest('.circuit-diagram').querySelectorAll('[data-circuit-part="slot"]'))
+          slot.setAttribute('tabindex',slot === next ? '0' : '-1');
+        next.focus({preventScroll:true});
+        break;
+      }
+      return;
+    }
+    const gate = node?.gates.find(item => item.id === part.gate);
+    if (!gate) return;
+    const {endpoint,index} = part;
+    const wire = endpoint === 'control' ? gate.controls[index].wire : endpoint === 'condition' ? gate.condition.wire
+      : endpoint === 'bit' ? gate.bit : gate.targets[endpoint === 'target' ? index : 0];
+    const row = node.wires.findIndex(item => item.id === wire);
+    const dest = node.wires[row + dy];
+    const column = gate.col + dx;
+    if (dest && dest.kind === node.wires[row].kind && column >= 0 &&
+        column < window.AxonquillCircuit.layoutCircuit(node,board.grid).columnCount) {
+      selectCircuitPart(part);
+      moveCircuitPart(part,{column,wire:dest.id,offset:dy});
+    }
+  }
+  let lastNodeClick;
+  let lastCircuitClick;
   canvas.addEventListener('pointerdown', (e) => {
     if (!board || invalid || drag || e.button === 2) return;
     const id = e.target.closest('[data-node]')?.dataset.node,
+      port = e.target.closest('[data-port-placement]'),
       edge = edgeControl(e.target), dimension = e.target.closest('[data-dimension]');
-    if (tool === 'hand' || space || e.button === 1) {
+    if (!id || port || edge || tool === 'hand' || space || e.button !== 0 ||
+        e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) lastNodeClick = undefined;
+    if (sequencePreview || tool === 'hand' || space || e.button === 1) {
       drag = { mode: 'pan', camera: { ...camera } };
+    } else if (e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && circuitTarget(e.target)) {
+      if (pending) return;
+      drag = {mode:'circuit',part:circuitPart(id,circuitTarget(e.target))};
+    } else if (port) {
+      if (pending) return;
+      port.focus({preventScroll:true});
+      drag = {mode:'port',axis:port.dataset.portPlacement,node:port.dataset.owner,side:port.dataset.side};
     } else if (edge) {
       drag = {mode:'index',edge};
     } else if (dimension) {
       e.preventDefault(); editDimension(dimension); return;
+    } else if (e.target.closest('[data-wire]')) {
+      e.preventDefault();
+      selectIndex(e.target.closest('[data-wire]').dataset.wire);
+      return;
     } else if (id) {
+      if (activeCircuitPart?.node === id) clearCircuitPart();
       const resizing = !!e.target.closest('[data-resize]');
       const ids = selection.has(id) ? new Set(selection) : new Set([id]);
-      drag = { mode: resizing ? 'resize' : 'move', id, ids, extend: e.shiftKey || e.ctrlKey || e.metaKey };
+      drag = { mode: resizing ? 'resize' : 'move', id, ids, extend: e.shiftKey || e.ctrlKey || e.metaKey,
+        editClick: !resizing && !e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.button === 0 };
     } else {
       drag = {mode: 'marquee', start: cell(e), base: e.shiftKey ? new Set(selection) : new Set()};
       canvas.focus();
@@ -1138,6 +2190,14 @@
       dy = e.clientY - drag.clientY;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     drag.moved = true;
+    if (drag.mode === 'port') {
+      previewPort(e);
+      return;
+    }
+    if (drag.mode === 'circuit') {
+      if (drag.part.gate) previewCircuitDrop(drag,e);
+      return;
+    }
     if (drag.mode === 'index') {
       previewEdge(e);
       return;
@@ -1160,6 +2220,15 @@
   function finishDrag(e, cancel = false) {
     if (!drag || e.pointerId !== drag.pointer) return;
     const d = drag;
+    // Selecting an object redraws its SVG, so the browser may see two different click targets.
+    const click = d.editClick && !d.moved && !cancel;
+    const doubleClick = click && lastNodeClick?.id === d.id && lastNodeClick.pointerType === e.pointerType &&
+      e.timeStamp - lastNodeClick.time <= 500 &&
+      Math.hypot(d.clientX - lastNodeClick.x, d.clientY - lastNodeClick.y) <= 5;
+    lastNodeClick = click && !doubleClick
+      ? {id:d.id,x:d.clientX,y:d.clientY,time:e.timeStamp,pointerType:e.pointerType}
+      : undefined;
+    if (d.mode === 'port' && d.moved && !cancel) previewPort(e);
     const targetEdge = d.mode==='index' && d.moved && !cancel ? dropEdge(e) : undefined;
     const marqueeIds = d.mode === 'marquee' && !cancel && d.moved ? previewMarquee(e) : d.base;
     drag = null;
@@ -1167,6 +2236,27 @@
     if (d.mode === 'pan') return;
     if (cancel) {
       draw();
+      return;
+    }
+    if (d.mode === 'circuit') {
+      const previous = lastCircuitClick;
+      lastCircuitClick = d.moved ? undefined : {part:d.part,time:e.timeStamp};
+      if (d.moved) {
+        selectCircuitPart(d.part);
+        moveCircuitPart(d.part,circuitDrop(d,e));
+      } else {
+        const edit = sameCircuitPart(previous?.part,d.part) && e.timeStamp - previous.time <= 500;
+        if (edit) lastCircuitClick = undefined;
+        const target = circuitTargetFor(d.part);
+        if (target) activateCircuitTarget(d.part.node,target,edit);
+      }
+      return;
+    }
+    if (d.mode === 'port') {
+      if (d.port) {
+        draw();
+        apply([{op:'setPort',axis:d.axis,port:d.port}]);
+      } else editPort(d.axis);
       return;
     }
     if (d.mode === 'index') {
@@ -1197,6 +2287,10 @@
       selected(next);
     }
     focusNode(d.id);
+    if (doubleClick) {
+      const node = board.nodes.find(n => n.id === d.id);
+      if (node) editObject(node);
+    }
   }
   canvas.addEventListener('pointerup', (e) => finishDrag(e));
   canvas.addEventListener('pointercancel', (e) => finishDrag(e, true));
@@ -1205,6 +2299,7 @@
     'wheel',
     (e) => {
       if (!board) return;
+      lastNodeClick = undefined;
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {
         const r = canvas.getBoundingClientRect();
@@ -1223,15 +2318,20 @@
     if (objectMenu.hidden) return;
     objectMenu.hidden = true;
     objectMenu.replaceChildren();
+    if (menuOwner instanceof Element) menuOwner.setAttribute('aria-expanded','false');
     if (restoreFocus) {
       canvas.focus({ preventScroll: true });
-      if (menuOwner) focusNode(menuOwner);
+      if (menuOwner instanceof Element) menuOwner.focus({preventScroll:true});
+      else if (typeof menuOwner === 'function') menuOwner();
+      else if (menuOwner) focusNode(menuOwner);
     }
     menuOwner = undefined;
   }
   function showMenu(label, groups, x, y, owner) {
     hideMenu();
+    if (!groups.some(group => group.length)) return;
     menuOwner = owner;
+    if (owner instanceof Element) owner.setAttribute('aria-expanded','true');
     objectMenu.setAttribute('aria-label', label);
     for (const group of groups.filter((actions) => actions.length)) {
       if (objectMenu.childElementCount) {
@@ -1256,49 +2356,73 @@
   }
   function nodeMenu(id, x, y) {
     if (!selection.has(id)) selected([id]);
-    const nodes = board.nodes.filter((n) => selection.has(n.id));
-    const n = nodes[0];
-    const edit = [];
-    const single = nodes.length === 1;
-    if (single) {
-      const content = n.kind === 'equation' ? 'LaTeX' : n.kind === 'note' ? 'Markdown and LaTeX' : 'Label';
-      const label = n.kind === 'equation' || n.kind === 'note' ? 'Edit ' + n.kind : 'Edit properties';
-      edit.push([label, () => inspector.querySelector('[aria-label="' + content + '"]').focus()]);
-      if (n.kind === 'code') edit.push(['Open code', () => post('openCode', { id })]);
-      if (n.axes) edit.push(['Add index', () => addLeg(n)]);
-    }
-    showMenu(single ? n.label + ' actions' : nodes.length + ' selected objects',
-      [edit, single ? transformActions(n) : [],
-        [['Copy',()=>clipboardAction('copy')],['Cut',()=>clipboardAction('cut')],['Paste',()=>clipboardAction('paste')]],
-        selectionActions(nodes)], x, y, id);
+    clearCircuitPart();
+    const nodes = selectedNodes();
+    showMenu(selectionMenuLabel(nodes), selectionActionGroups(nodes), x, y, id);
   }
-  function indexMenu(id, x, y) {
+  function selectionMenuLabel(nodes) {
+    return nodes.length === 1 ? nodes[0].label + ' actions' : nodes.length + ' selected objects';
+  }
+  function editObject(node) {
+    if (selection.size !== 1 || !selection.has(node.id)) selected([node.id]);
+    if (node.kind === 'circuit') {
+      const part = {node:node.id,type:'title',column:-1,index:0};
+      selectCircuitPart(part);
+      editCircuitLabel(part);
+      return;
+    }
+    sidebarView('properties');
+    const key = node.kind === 'equation' || node.kind === 'note' ? 'text' : 'label';
+    const field = inspector.querySelector('[data-key="' + key + '"]');
+    field?.focus();
+    if (key === 'label') field?.select();
+  }
+  function editIndexDimension(id, anchor) {
+    const label = [...world.querySelectorAll('[data-dimension]')].find(el => el.dataset.dimension === id);
+    if (label) editDimension(label, anchor || (dimensionsVisible ? undefined : focusAnchor(id)));
+  }
+  function focusAnchor(id) {
+    const wire = [...world.querySelectorAll('[data-wire]')].find(el => el.dataset.wire === id);
+    const rect = wire?.getBoundingClientRect();
+    return rect && {left:rect.left + rect.width/2, top:rect.top + rect.height/2};
+  }
+  function indexActions(id, count) {
+    const actions = [['Delete index', () => apply([{op:'deleteIndex',index:id}]), 'danger']];
+    if (count > 1) actions.unshift(['Cut bond', () => cutIndex(id)]);
+    return actions;
+  }
+  function toggleIndexOutput(id) {
+    const retained = board.output.includes(id);
+    apply([{op:'setOutput',indices:retained ? board.output.filter(index => index !== id) : [...board.output,id]}]);
+  }
+  function indexActionGroups(id, anchor) {
     const nodes = board.nodes.filter((n) => n.axes?.some((a) => a.index === id));
     const ends = nodes.flatMap((n) => n.axes.filter((a) => a.index === id).map((a) => ({ n, a })));
-    const actions = [['Edit dimension',()=>{
-      const label=[...world.querySelectorAll('[data-dimension]')].find(el=>el.dataset.dimension===id);
-      if (label) editDimension(label,{left:x,top:y});
-    }]];
+    const actions = [['Edit dimension', () => editIndexDimension(id, anchor)]];
     const retained = board.output.includes(id);
     if (ends.length === 1) {
       if (retained) actions.push(['Connect index', () => connectPort(ends[0].a.id)]);
-    } else {
-      const detachable = ends.length === 2 ? ends.slice(0, 1) : ends;
-      for (const { n, a } of detachable) {
-        const label = ends.length === 2 ? 'Disconnect bond' : 'Disconnect ' + n.label + ' · ' + axisDetails(n, a).label;
-        actions.push([label, () => apply([{ op: 'disconnect', axis: a.id }])]);
+    } else if (ends.length > 2) {
+      for (const { n, a } of ends) {
+        actions.push(['Disconnect ' + n.label + ' · ' + axisDetails(n, a).label,
+          () => apply([{op:'disconnect',axis:a.id}])]);
       }
     }
-    actions.push([retained ? 'Remove from outputs' : 'Keep as output', () =>
-      apply([{ op: 'setOutput', indices: retained ? board.output.filter((index) => index !== id) : [...board.output, id] }])]);
-    showMenu('Index actions', [actions, [[nodes.length === 1 ? 'Select tensor' : 'Select connected tensors',
-      () => selected(nodes.map((n) => n.id))]]], x, y);
+    actions.push([retained ? 'Remove from outputs' : 'Keep as output', () => toggleIndexOutput(id)]);
+    return [actions, indexActions(id,ends.length), [[nodes.length === 1 ? 'Select tensor' : 'Select connected tensors',
+      () => selected(nodes.map((n) => n.id))]]];
+  }
+  function indexMenu(id, x, y) {
+    selectIndex(id);
+    showMenu('Index actions', indexActionGroups(id, {left:x,top:y}), x, y, () => focusWire(id));
   }
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!board || invalid || pending) return;
+    if (!board || invalid || pending || sequencePreview) return;
     const node = e.target.closest('[data-node]');
+    const target = circuitTarget(e.target);
+    if (node && target) return circuitTargetMenu(node.dataset.node, target, e.clientX, e.clientY);
     if (node) return nodeMenu(node.dataset.node, e.clientX, e.clientY);
     const index = e.target.closest('[data-index]');
     if (index) return indexMenu(index.dataset.index, e.clientX, e.clientY);
@@ -1325,108 +2449,695 @@
   });
   document.addEventListener('pointerdown', (e) => {
     canvas.classList.remove('keyboard-focus');
-    if (!objectMenu.contains(e.target)) hideMenu();
+    document.body.classList.remove('tab-focus');
+    if (!canvas.contains(e.target) || e.button !== 0) lastNodeClick = undefined;
+    if (!circuitTarget(e.target) || e.button !== 0) lastCircuitClick = undefined;
+    if (!objectMenu.contains(e.target) && !selectionMenu.contains(e.target)) hideMenu();
   }, true);
+  selectionMenu.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (menuOwner !== selectionMenu) selectionMenu.click();
+    if (e.key === 'ArrowUp') objectMenu.querySelector('button:last-child')?.focus();
+  });
   document.addEventListener('keydown', (e) => {
-    if (!['Shift', 'Control', 'Meta', 'Alt'].includes(e.key)) canvas.classList.add('keyboard-focus');
+    if (e.key !== 'Tab') return;
+    canvas.classList.add('keyboard-focus');
+    document.body.classList.add('tab-focus');
   }, true);
   window.addEventListener('resize', () => hideMenu(true));
-  function gridMenu() {
-    modal('Canvas settings', (body) =>
-      submitForm(
-        body,
-        'Apply settings',
-        (f) => {
-          const size = field(f, 'Cell size (pixels)', board.grid, 'number');
-          size.min = 8;
-          size.max = 128;
-          size.step = 1;
-          size.required = true;
-          f.append(
-            html('p', 'panel-hint', 'Position and size use whole cells, so all four edges stay aligned.'),
-          );
-          const shape = field(f, 'Ordinary tensor shape', board.tensorShape || 'square', 'select',
-            [['square','Square'],['round','Round']]);
-          return {size,shape};
-        },
-        ({ size,shape }) => {
-          close();
-          const operations = [];
-          if (size.valueAsNumber !== board.grid) operations.push({op:'grid',size:size.valueAsNumber});
-          if (shape.value !== (board.tensorShape || 'square')) operations.push({op:'tensorShape',shape:shape.value});
-          if (operations.length) apply(operations,{fit:size.valueAsNumber !== board.grid});
-        },
-      ),
-    );
-  }
-  function sequences() {
-    modal('Operation sequences', (body) => {
-      for (const seq of board.sequences || []) {
-        const section = group(body, seq.label),
-          frame = seq.frames[seq.position];
-        section.append(
-          html(
-            'p',
-            'panel-hint',
-            'Step ' + (seq.position + 1) + ' of ' + seq.frames.length + ' · ' + frame.label,
-          ),
-        );
-        const actions = html('div', 'actions');
-        section.append(actions);
-        for (const [label, delta] of [
-          ['Previous', -1],
-          ['Next', 1],
-        ]) {
-          const step = seq.position + delta;
-          const b = button(label, () => {
-            close();
-            apply([{ op: 'seekSequence', id: seq.id, step }], { fit: true });
-          });
-          b.disabled = step < 0 || step >= seq.frames.length;
-          actions.append(b);
-        }
-        const capture = button('Capture step', () =>
-          modal('Capture step', (panel) =>
-            submitForm(
-              panel,
-              'Capture current board',
-              (f) => {
-                const label = field(f, 'Step name', 'Step ' + (seq.frames.length + 1));
-                label.required = true;
-                return { label };
-              },
-              ({ label }) => {
-                close();
-                apply([{ op: 'appendStep', id: seq.id, label: label.value.trim() }]);
-              },
-            ),
-          ),
-        );
-        capture.disabled = seq.position !== seq.frames.length - 1;
-        actions.append(capture);
+  function bindViewPopover(trigger, popup, prepare, toolbar) {
+    const isOpen = () => popup.matches(':popover-open');
+    function position() {
+      const anchor = (toolbar ?? trigger).getBoundingClientRect();
+      if (toolbar) popup.style.width = anchor.width + 'px';
+      const width = popup.offsetWidth, height = popup.offsetHeight;
+      const x = toolbar ? anchor.left : anchor.right - width;
+      const y = toolbar ? anchor.top - height - 6 : anchor.bottom + 6;
+      popup.style.left = Math.max(6, Math.min(x, innerWidth - width - 6)) + 'px';
+      popup.style.top = Math.max(6, Math.min(y, innerHeight - height - 6)) + 'px';
+    }
+    function dismiss() {
+      popup.hidePopover();
+      trigger.focus({preventScroll:true});
+    }
+    trigger.addEventListener('click', e => {
+      e.preventDefault();
+      if (isOpen()) return dismiss();
+      const focus = prepare(dismiss);
+      popup.showPopover({source:trigger});
+      position();
+      focus.focus({preventScroll:true});
+    });
+    popup.addEventListener('toggle', () => trigger.setAttribute('aria-expanded', String(isOpen())));
+    popup.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        dismiss();
       }
-      body.append(
-        html(
-          'p',
-          'panel-hint',
-          'Start a sequence with the current board, then capture each change you want to revisit.',
-        ),
-      );
-      submitForm(
-        body,
-        'Start sequence',
-        (f) => {
-          const label = field(f, 'Sequence name', '');
-          label.required = true;
-          return { label };
-        },
-        ({ label }) => {
-          close();
-          apply([{ op: 'createSequence', label: label.value.trim() }]);
-        },
-      );
+    });
+    trigger.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && isOpen()) {
+        e.preventDefault();
+        dismiss();
+      }
+    });
+    document.addEventListener('focusin', e => {
+      if (isOpen() && e.target !== trigger && !popup.contains(e.target)) popup.hidePopover();
+    });
+    window.addEventListener('resize', () => { if (isOpen()) position(); });
+    if (toolbar) new ResizeObserver(() => { if (isOpen()) position(); }).observe(toolbar);
+  }
+  function createCanvasSettings(popup) {
+    const fields = html('div', 'fields');
+    const size = field(fields, 'Cell size (pixels)', board.grid, 'number');
+    size.min = 8;
+    size.max = 128;
+    size.step = 1;
+    size.required = true;
+    const sizeHint = html('small', '', '8–128 whole pixels.');
+    sizeHint.id = 'canvasSizeHint';
+    sizeHint.setAttribute('role', 'status');
+    size.setAttribute('aria-describedby', sizeHint.id);
+    size.parentElement.append(sizeHint);
+    const boardShape = () => board.tensorShape || 'square';
+    const shape = field(fields, 'Ordinary tensor shape', boardShape(), 'select',
+      [['square','Square'],['round','Round']]);
+    const row = html('label', 'check-row');
+    const dimensions = html('input');
+    dimensions.id = 'dimensions';
+    dimensions.type = 'checkbox';
+    dimensions.addEventListener('change', () => {
+      dimensionsVisible = dimensions.checked;
+      displayDimensions();
+      saveView();
+    });
+    row.append(dimensions, 'Show index dimensions');
+    fields.append(row);
+    popup.append(fields);
+
+    let sizeTimer, sizeEdited = false;
+    let queued = {}, sent = {};
+    function showSizeError(error) {
+      if (error) size.setAttribute('aria-invalid', 'true');
+      else size.removeAttribute('aria-invalid');
+      sizeHint.classList.toggle('field-error', error);
+      const message = error ? 'Enter 8–128 whole pixels.' : '8–128 whole pixels.';
+      if (sizeHint.textContent !== message) sizeHint.textContent = message;
+    }
+    function syncFields() {
+      if (!sizeEdited) size.value = queued.size ?? sent.size ?? board.grid;
+      shape.value = queued.shape ?? sent.shape ?? boardShape();
+      dimensions.checked = dimensionsVisible;
+    }
+    function sendChanges() {
+      if (invalid || sequencePreview || pending || sent.size !== undefined || sent.shape !== undefined) return;
+      if ((queued.size !== undefined || queued.shape !== undefined) && flushProperties()) return;
+      const operations = [];
+      const resize = queued.size !== undefined && queued.size !== board.grid;
+      if (resize) {
+        sent.size = queued.size;
+        operations.push({op:'grid', size:sent.size});
+      }
+      if (queued.shape !== undefined && queued.shape !== boardShape()) {
+        sent.shape = queued.shape;
+        operations.push({op:'tensorShape', shape:sent.shape});
+      }
+      queued = {};
+      if (operations.length) apply(operations, {fit:resize});
+    }
+    function commitSize(showError = false) {
+      clearTimeout(sizeTimer);
+      if (!sizeEdited || invalid) return;
+      if (!size.validity.valid) {
+        if (showError) showSizeError(true);
+        return;
+      }
+      sizeEdited = false;
+      queued.size = size.valueAsNumber;
+      syncFields();
+      sendChanges();
+    }
+    size.addEventListener('input', () => {
+      clearTimeout(sizeTimer);
+      sizeEdited = true;
+      delete queued.size;
+      if (!size.validity.valid) return;
+      showSizeError(false);
+      sizeTimer = setTimeout(commitSize, 350);
+    });
+    size.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      commitSize(true);
+    });
+    size.addEventListener('blur', () => commitSize(true));
+    shape.addEventListener('change', () => {
+      queued.shape = shape.value;
+      sendChanges();
+    });
+    popup.addEventListener('toggle', e => {
+      if (e.newState !== 'closed') return;
+      commitSize();
+      sizeEdited = false;
+      showSizeError(false);
+      syncFields();
+    });
+    // The controls are created on first open, after the main host message handler is registered.
+    window.addEventListener('message', ({data}) => {
+      if (data.type === 'state') {
+        if ((sent.size === undefined || sent.size === board.grid) &&
+            (sent.shape === undefined || sent.shape === boardShape())) sent = {};
+      } else if (data.type === 'error') {
+        sent = {};
+        if (invalid) {
+          clearTimeout(sizeTimer);
+          sizeEdited = false;
+          queued = {};
+        }
+      } else return;
+      syncFields();
+      sendChanges();
+    });
+    return () => {
+      syncFields();
+      return size;
+    };
+  }
+  let prepareCanvasSettings;
+  bindViewPopover($('grid'), $('canvasSettings'), () => {
+    prepareCanvasSettings ??= createCanvasSettings($('canvasSettings'));
+    return prepareCanvasSettings();
+  });
+  const zoomPercent = $('zoomPercent');
+  // Equal steps on either side keep 100% at the midpoint of the track.
+  const zoomLevels = [
+    ...Array.from({length:19},(_,i) => 10 + i*5),
+    ...Array.from({length:10},(_,i) => 110 + i*10),
+    ...Array.from({length:8},(_,i) => 225 + i*25),
+  ];
+  zoomPercent.max = zoomLevels.length - 1;
+  function syncZoomSlider(percent) {
+    const current = camera.z * 100;
+    const nearest = zoomLevels.reduce((best,value,i) =>
+      Math.abs(value-current) < Math.abs(zoomLevels[best]-current) ? i : best, 0);
+    zoomPercent.value = nearest;
+    zoomPercent.setAttribute('aria-valuetext',percent);
+  }
+  zoomPercent.addEventListener('input', () => zoom(zoomLevels[zoomPercent.valueAsNumber] / 100));
+  zoomPercent.addEventListener('click', event => {
+    const {left,width} = zoomPercent.getBoundingClientRect();
+    if (event.detail && Math.abs(event.clientX - left - width / 2) <= 2 && camera.z !== 1) zoom(1);
+  });
+  bindViewPopover($('zoom'), $('zoomOptions'), dismiss => {
+    $('fitBoard').onclick = () => { fit(); dismiss(); };
+    $('fitSelection').onclick = () => { fitSelected(); dismiss(); };
+    return zoomPercent;
+  }, $('zoomtools'));
+  function fitSelected() {
+    fit(board.nodes.filter(node => selection.has(node.id)));
+  }
+  function currentSequence() {
+    return board?.sequences?.find(seq => seq.id === sequenceId) || board?.sequences?.[0];
+  }
+  let sequenceFormOwner;
+  let focusSequenceStep;
+  const sequencePopup = $('sequencePopup');
+  let sequencePopupOwner;
+  let sequenceRename;
+  function closeSequencePopup(restoreFocus = false) {
+    if (!sequencePopupOwner) return;
+    const owner = sequencePopupOwner;
+    sequencePopupOwner = undefined;
+    sequencePopup.hidden = true;
+    sequencePopup.replaceChildren();
+    owner.setAttribute('aria-expanded','false');
+    owner.setAttribute('aria-haspopup','menu');
+    if (restoreFocus) owner.focus({preventScroll:true});
+  }
+  function placeSequencePopup() {
+    if (!sequencePopupOwner) return;
+    const anchor = sequencePopupOwner.getBoundingClientRect();
+    const bounds = (sequencePopupOwner.hasAttribute('data-step-menu') ? $('sequenceBody') : $('sequencePanel'))
+      .getBoundingClientRect();
+    const footer = $('sequencePlayback').getBoundingClientRect();
+    if (!anchor.height || anchor.bottom <= bounds.top || anchor.top >= Math.min(bounds.bottom,footer.top)) {
+      closeSequencePopup(sequencePopup.contains(document.activeElement));
+      return;
+    }
+    const gap = 4, edge = 6;
+    const width = sequencePopup.offsetWidth, height = sequencePopup.offsetHeight;
+    const below = anchor.bottom + gap;
+    const y = below + height <= innerHeight - edge ? below : anchor.top - gap - height;
+    sequencePopup.style.left = Math.max(edge,Math.min(anchor.right - width,innerWidth - width - edge)) + 'px';
+    sequencePopup.style.top = Math.max(edge,Math.min(y,innerHeight - height - edge)) + 'px';
+  }
+  function openSequencePopup(owner, role, label, items, descriptionId) {
+    closeSequencePopup();
+    closeSequenceForm(false);
+    sequencePopupOwner = owner;
+    owner.setAttribute('aria-expanded','true');
+    owner.setAttribute('aria-haspopup',role);
+    sequencePopup.setAttribute('role',role);
+    sequencePopup.setAttribute('aria-label',label);
+    if (descriptionId) sequencePopup.setAttribute('aria-describedby',descriptionId);
+    else sequencePopup.removeAttribute('aria-describedby');
+    sequencePopup.replaceChildren(...items);
+    sequencePopup.hidden = false;
+    placeSequencePopup();
+    if (!sequencePopup.hidden) sequencePopup.querySelector('button').focus({preventScroll:true});
+  }
+  function sequenceMenuItem(label, action, cls = '', disabledReason) {
+    const item = button(label, () => {
+      if (disabledReason || pending) return;
+      closeSequencePopup(true);
+      action();
+    },cls);
+    item.setAttribute('role','menuitem');
+    item.tabIndex = -1;
+    if (disabledReason) {
+      item.setAttribute('aria-disabled','true');
+      item.setAttribute('aria-description',disabledReason);
+      item.title = disabledReason;
+    }
+    return item;
+  }
+  function confirmSequenceDelete(owner, kind, name, remove) {
+    const title = 'Delete ' + kind + '?';
+    const description = html('p');
+    const itemName = html('strong','sequence-delete-name',name);
+    itemName.title = name;
+    description.append(itemName);
+    if (kind === 'sequence') description.append('Includes all saved steps.');
+    description.id = 'sequenceDeleteDescription';
+    const actions = html('div','sequence-confirm-actions');
+    actions.append(button('Cancel', () => closeSequencePopup(true)),button('Delete ' + kind, () => {
+      if (pending) return;
+      closeSequencePopup(true);
+      remove();
+    },'danger'));
+    openSequencePopup(owner,'dialog',title,[html('h3','',title),description,actions],description.id);
+  }
+  function renameSequenceLabel(owner, nameControl, fieldName, label, operation) {
+    const input = html('input','sequence-name-input');
+    input.setAttribute('aria-label',fieldName);
+    input.required = true;
+    input.defaultValue = label;
+    sequenceRename = {input,finish};
+    nameControl.after(input);
+    nameControl.hidden = true;
+    input.focus({preventScroll:true});
+    input.select();
+    function finish(commit, restoreFocus) {
+      if (sequenceRename?.input !== input) return;
+      const value = input.value.trim();
+      sequenceRename = undefined;
+      nameControl.hidden = false;
+      input.remove();
+      if (restoreFocus) owner.focus({preventScroll:true});
+      if (commit && value && value !== label) apply([{...operation,label:value}]);
+    }
+    input.addEventListener('keydown', event => {
+      event.stopPropagation();
+      if (event.isComposing) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        finish(false,true);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        if (!input.value.trim()) {
+          input.setAttribute('aria-invalid','true');
+          input.setCustomValidity('Enter a name.');
+          input.reportValidity();
+        } else if (!pending) finish(true,true);
+      }
+    });
+    input.addEventListener('input', () => {
+      input.removeAttribute('aria-invalid');
+      input.setCustomValidity('');
+    });
+    input.addEventListener('blur', () => finish(!pending,false));
+  }
+  function toggleSequenceActions(owner) {
+    if (sequencePopupOwner === owner) return closeSequencePopup(true);
+    const seq = currentSequence();
+    if (!seq || pending) return;
+    openSequencePopup(owner,'menu','Sequence actions',[
+      sequenceMenuItem('Rename sequence', () => renameSequenceLabel(owner,$('sequenceChoice'),
+        'Sequence name',seq.label,{op:'renameSequence',id:seq.id})),
+      sequenceMenuItem('Duplicate sequence', () => {
+        const newId = newSequenceId();
+        apply([{op:'duplicateSequence',id:seq.id,newId}], {sequenceId:newId});
+      }),
+      sequenceMenuItem('Delete sequence', () => confirmSequenceDelete(owner,'sequence',seq.label,
+        () => {
+          if (sidebarOpen === undefined) {
+            sidebarOpen = true;
+            saveView();
+          }
+          apply([{op:'deleteSequence',id:seq.id}]);
+        }), 'danger'),
+    ]);
+  }
+  function toggleStepActions(owner, target, seq, index) {
+    if (sequencePopupOwner === owner) return closeSequencePopup(true);
+    if (pending) return;
+    const frame = seq.frames[index];
+    const items = [sequenceMenuItem('Rename', () => renameSequenceLabel(owner,target,'Step name',
+      frame.label,{op:'renameStep',id:seq.id,step:index}))];
+    for (const [label,delta] of [['Move up',-1],['Move down',1]]) {
+      const to = index + delta;
+      items.push(sequenceMenuItem(label, () => {
+        focusSequenceStep = to;
+        apply([{op:'moveStep',id:seq.id,from:index,to}]);
+      },'',to < 0 || to >= seq.frames.length ? 'Already at the ' + (delta < 0 ? 'first' : 'last') + ' step' : ''));
+    }
+    const disabledReason = seq.frames.length === 1 ? 'A sequence needs at least one step'
+      : index === seq.position && !matchesStep(frame) ? 'Capture canvas changes before deleting this step' : '';
+    items.push(sequenceMenuItem('Delete', () => confirmSequenceDelete(owner,'step',frame.label, () => {
+      focusSequenceStep = Math.min(index,seq.frames.length - 2);
+      apply([{op:'deleteStep',id:seq.id,step:index}]);
+    }),'danger',disabledReason));
+    openSequencePopup(owner,'menu',owner.getAttribute('aria-label'),items);
+  }
+  sequencePopup.addEventListener('keydown', event => {
+    event.stopPropagation();
+    const items = [...sequencePopup.querySelectorAll('button')];
+    const index = items.indexOf(document.activeElement);
+    const menu = sequencePopup.getAttribute('role') === 'menu';
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeSequencePopup(true);
+    } else if (event.key === 'Tab') {
+      if (menu || (event.shiftKey ? index === 0 : index === items.length - 1)) closeSequencePopup(true);
+    } else if (menu) {
+      const next = {ArrowDown:(index + 1) % items.length,ArrowUp:(index - 1 + items.length) % items.length,
+        Home:0,End:items.length - 1}[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        items[next].focus();
+      }
+    }
+  });
+  $('sequencePanel').addEventListener('keydown', event => {
+    const owner = event.target.closest('[aria-controls="sequencePopup"]');
+    if (!owner || !['ArrowDown','ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!sequencePopupOwner) owner.click();
+    if (sequencePopup.getAttribute('role') === 'menu')
+      sequencePopup.querySelector(event.key === 'ArrowDown' ? 'button:first-child' : 'button:last-child')?.focus();
+  });
+  document.addEventListener('pointerdown', event => {
+    if (sequencePopupOwner && !sequencePopup.contains(event.target) && !sequencePopupOwner.contains(event.target))
+      closeSequencePopup(sequencePopup.contains(document.activeElement));
+  },true);
+  window.addEventListener('scroll',placeSequencePopup,true);
+  window.addEventListener('resize',placeSequencePopup);
+  function sameSequenceValue(left, right) {
+    if (Object.is(left,right)) return true;
+    if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false;
+    if (Array.isArray(left) !== Array.isArray(right)) return false;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length &&
+      keys.every(key => Object.hasOwn(right,key) && sameSequenceValue(left[key],right[key]));
+  }
+  function matchesStep(frame) {
+    return !!frame && (board.tensorShape || 'square') === (frame.state.tensorShape || 'square') &&
+      ['grid','nodes','indices','output','notations'].every(key => sameSequenceValue(board[key],frame.state[key]));
+  }
+  function unsavedSequenceCanvas() {
+    return !board.sequences?.some(seq => matchesStep(seq.frames[seq.position]));
+  }
+  function closeSequenceForm(restoreFocus = true) {
+    const form = $('sequenceForm');
+    form.hidden = true;
+    form.replaceChildren();
+    if (restoreFocus) sequenceFormOwner?.focus();
+    sequenceFormOwner = undefined;
+  }
+  function showSequenceForm(trigger, title, action, build, commit) {
+    const region = $('sequenceForm');
+    const openedAt = revision;
+    sequenceFormOwner = trigger;
+    region.replaceChildren(html('h3','',title));
+    region.hidden = false;
+    const form = submitForm(region, action, build, fields => {
+      if (revision !== openedAt) {
+        showSequenceStatus('The board changed. Cancel and reopen this form to use the latest version.');
+        return;
+      }
+      if (pending) return;
+      if (commit(fields) !== false) closeSequenceForm();
+    });
+    form.append(button('Cancel', () => closeSequenceForm()));
+    region.scrollIntoView({block:'nearest'});
+    (form.querySelector('input,select') || form.lastElementChild).focus();
+  }
+  function showSequenceStatus(message) {
+    $('sequenceStatus').textContent = message;
+    $('sequenceStatus').hidden = !message;
+  }
+  function keepSequenceStepVisible(row) {
+    const body = $('sequenceBody');
+    if (!row || !body.clientHeight || sequenceRename || sequencePopupOwner || !$('sequenceForm').hidden) return;
+    const wholePanelScrolls = getComputedStyle(body).overflowY === 'visible';
+    const scrollArea = wholePanelScrolls ? $('sequencePanel') : body;
+    const viewport = scrollArea.getBoundingClientRect();
+    const bottom = viewport.bottom - (wholePanelScrolls ? $('sequencePlayback').offsetHeight : 0);
+    const item = row.firstElementChild.getBoundingClientRect();
+    if (item.top < viewport.top) scrollArea.scrollTop -= viewport.top - item.top;
+    else if (item.bottom > bottom) scrollArea.scrollTop += item.bottom - bottom;
+  }
+  function renderSequences(reveal = false) {
+    closeSequencePopup(sequencePopup.contains(document.activeElement));
+    sequenceRename?.finish(false,true);
+    const seq = currentSequence();
+    const choice = $('sequenceChoice');
+    choice.replaceChildren();
+    for (const item of board.sequences || []) choice.add(new Option(item.label, item.id));
+    if (seq) choice.value = seq.id;
+    else choice.add(new Option('No sequences',''));
+    choice.disabled = !seq;
+    $('noSequence').hidden = !!seq;
+    const sequenceActions = $('sequenceActions');
+    if (!seq && document.activeElement === sequenceActions) $('newSequence').focus();
+    sequenceActions.hidden = !seq;
+    $('stepHeader').hidden = !seq;
+    $('sequencePlayback').hidden = !seq;
+    const step = sequencePreview?.step ?? seq?.position;
+    const atStep = !!seq && (!!sequencePreview || matchesStep(seq.frames[step]));
+    const unsaved = !!seq && unsavedSequenceCanvas();
+    const blocked = unsaved || !!drafts.size;
+    const list = $('stepList');
+    const focused = document.activeElement;
+    const capture = $('captureStep');
+    const prev = $('prevStep'), next = $('nextStep');
+    capture.hidden = !unsaved;
+    $('sequenceNavigation').hidden = unsaved;
+    $('sequencePreviewActions').hidden = !sequencePreview;
+    $('stepPosition').textContent = atStep ? (sequencePreview ? 'Preview · ' : '') + (step + 1) + ' of ' + seq.frames.length
+      : seq && !unsaved ? 'Choose a step' : '';
+    showSequenceStatus(sequencePreview ? 'Previewing a saved step. Restore it to edit the canvas.'
+      : unsaved ? 'Canvas has uncaptured edits. Capture a step or undo the edits to resume playback.'
+      : seq && drafts.size ? 'Finish or discard the property edit before previewing a step.' : '');
+    prev.disabled = blocked || !atStep || step === 0;
+    next.disabled = blocked || !atStep || step === seq.frames.length - 1;
+    $('newSequence').disabled = !!sequencePreview;
+    $('insertStep').disabled = !seq || !!sequencePreview;
+    sequenceActions.disabled = !!sequencePreview;
+    const focusedStep = focused.dataset.stepMenu;
+    const hadFocus = list.contains(focused);
+    const body = $('sequenceBody');
+    const scroll = body.scrollTop;
+    list.replaceChildren();
+    for (const [index,frame] of (seq?.frames || []).entries()) {
+      const row = html('li');
+      const target = button((index + 1) + '. ' + frame.label, () => seekStep(seq, index),'step-name');
+      target.disabled = blocked;
+      if (atStep && index === step) target.setAttribute('aria-current','step');
+      const more = button('⋯', () => toggleStepActions(more,target,seq,index),
+        'square','Actions for step ' + (index+1) + ', ' + frame.label);
+      more.setAttribute('aria-label',more.title);
+      more.setAttribute('aria-expanded','false');
+      more.setAttribute('aria-haspopup','menu');
+      more.setAttribute('aria-controls','sequencePopup');
+      more.dataset.stepMenu = index;
+      more.disabled = !!sequencePreview;
+      row.append(target,more);
+      list.append(row);
+    }
+    body.scrollTop = scroll;
+    const row = list.children[focusSequenceStep ?? focusedStep ?? step];
+    if (focusSequenceStep !== undefined || focusedStep !== undefined) {
+      (row?.querySelector('[data-step-menu]') || $('newSequence')).focus({preventScroll:true});
+    } else if (unsaved && (hadFocus || focused === prev || focused === next)) {
+      capture.focus({preventScroll:true});
+    } else if (hadFocus || (focused === capture && !unsaved) ||
+        (focused === prev && prev.disabled) || (focused === next && next.disabled) ||
+        ((focused === $('restoreStep') || focused === $('exitPreview')) && !sequencePreview)) {
+      (list.querySelector('[aria-current]') || row?.querySelector('.step-name') || $('newSequence'))
+        .focus({preventScroll:true});
+    }
+    if (reveal || focusSequenceStep !== undefined || hadFocus) keepSequenceStepVisible(row);
+    focusSequenceStep = undefined;
+  }
+  function seekStep(seq, step) {
+    const frame = seq?.frames[step];
+    if (!frame || pending || drag || dimensionEdit || drafts.size || unsavedSequenceCanvas()) return;
+    if (sequencePreview?.frame === frame && sequencePreview.step === step) return;
+    closeSequenceForm(false);
+    hideMenu();
+    if (firstPort) {
+      firstPort = null;
+      notice('');
+    }
+    sequenceId = seq.id;
+    setSequencePreview(step === seq.position && matchesStep(frame) ? undefined : {step, frame});
+    renderSequences(true);
+    draw();
+  }
+  function setSequencePreview(preview) {
+    sequencePreview = preview;
+    $('app').classList.toggle('sequence-preview', !!preview);
+    for (const id of ['insert','select','hand','undo','redo','grid','source','export','fitSelection']) {
+      $(id).inert = !!preview;
+    }
+    canvas.setAttribute('aria-label', preview ? 'Step preview canvas. Drag to pan.' : canvasLabel);
+    if (preview) canvas.setAttribute('aria-describedby','sequenceStatus');
+    else canvas.removeAttribute('aria-describedby');
+    setTool(tool);
+  }
+  function exitSequencePreview() {
+    if (!sequencePreview) return;
+    setSequencePreview(undefined);
+    renderSequences();
+    draw();
+  }
+  function restoreSequenceStep() {
+    if (!sequencePreview || pending || drafts.size || unsavedSequenceCanvas()) return;
+    const {step} = sequencePreview;
+    apply([{op:'seekSequence',id:sequenceId,step}], {sequenceId,restoreStep:true});
+  }
+  const sidebar = $('sidebar');
+  const sidebarPanes = ['sequencePanel','sequenceBody','inspector'].map($);
+  function rememberSidebarScroll() {
+    for (const pane of sidebarPanes)
+      if (pane.clientHeight) sidebarScroll[pane.id] = pane.scrollTop;
+  }
+  for (const pane of sidebarPanes) pane.addEventListener('scroll', () => {
+    rememberSidebarScroll();
+    saveView();
+  });
+  function updateSidebar() {
+    const hasProperties = selection.size === 1 || !!selectedIndex;
+    const view = sidebarTab ?? (currentSequence() || !hasProperties ? 'sequences' : 'properties');
+    const open = !!board && !invalid && (sidebarOpen ?? (!!currentSequence() || hasProperties));
+    const panel = $('sequencePanel');
+    const switched = sidebar.hidden || panel.hidden !== (view !== 'sequences');
+    sidebar.hidden = !open;
+    panel.hidden = !open || view !== 'sequences';
+    inspector.hidden = !open || view !== 'properties';
+    $('sequence').setAttribute('aria-expanded', String(open));
+    $('showSequences').setAttribute('aria-pressed', String(view === 'sequences'));
+    $('showProperties').setAttribute('aria-pressed', String(view === 'properties'));
+    if (open && switched) {
+      for (const pane of sidebarPanes) pane.scrollTop = sidebarScroll[pane.id] || 0;
+    }
+  }
+  function toggleSidebar() {
+    rememberSidebarScroll();
+    sidebarOpen = sidebar.hidden;
+    if (!sidebarOpen) {
+      sidebarTab = inspector.hidden ? 'sequences' : 'properties';
+      closeSequencePopup();
+      sequenceRename?.finish(false,false);
+      exitSequencePreview();
+    }
+    updateSidebar();
+    saveView();
+    (sidebarOpen ? (inspector.hidden ? $('showSequences') : $('showProperties')) : $('sequence'))
+      .focus({preventScroll:true});
+  }
+  function sidebarView(view) {
+    rememberSidebarScroll();
+    if (view === 'properties') {
+      closeSequencePopup();
+      sequenceRename?.finish(false,false);
+      exitSequencePreview();
+    }
+    sidebarTab = view;
+    sidebarOpen = true;
+    renderSequences();
+    updateSidebar();
+    saveView();
+  }
+  function sequenceNameForm(trigger, title, value, commit) {
+    showSequenceForm(trigger,title,title,form => {
+      const input = field(form,'Sequence name',value);
+      input.required = true;
+      return input;
+    }, input => {
+      if (!input.value.trim()) {
+        input.setCustomValidity('Enter a name.');
+        input.reportValidity();
+        input.addEventListener('input',() => input.setCustomValidity(''),{once:true});
+        return false;
+      }
+      commit(input.value.trim());
     });
   }
+  function newSequenceId() {
+    return 's-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,'0')).join('');
+  }
+  function newSequence() {
+    if (pending) return;
+    sequenceNameForm($('newSequence'),'Create sequence','', label => {
+      const id = newSequenceId();
+      apply([{op:'createSequence',id,label}], {sequenceId:id});
+    });
+  }
+  function captureSequenceStep() {
+    const seq = currentSequence();
+    if (!seq || pending || !unsavedSequenceCanvas()) return;
+    closeSequenceForm(false);
+    apply([{op:'insertStep',id:seq.id,step:seq.position + 1}]);
+  }
+  function insertSequenceStep() {
+    const seq = currentSequence();
+    if (!seq || pending) return;
+    showSequenceForm($('insertStep'),'Capture current canvas','Insert snapshot', form => {
+      const label = field(form,'Step name','Step ' + (seq.frames.length + 1));
+      label.required = true;
+      const positions = [['0','At the beginning'], ...seq.frames.map((frame,i) =>
+        [String(i+1),'After ' + (i+1) + '. ' + frame.label])];
+      const position = field(form,'Position',seq.position+1,'select',positions);
+      return {label,position};
+    }, ({label,position}) => {
+      if (!label.value.trim()) return false;
+      apply([{op:'insertStep',id:seq.id,label:label.value.trim(),step:Number(position.value)}]);
+    });
+  }
+  $('sequenceForm').addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    closeSequenceForm();
+  });
+  $('sequenceChoice').addEventListener('change', () => {
+    const seq = board.sequences?.find(item => item.id === $('sequenceChoice').value);
+    if (!seq || pending || drag || dimensionEdit) {
+      $('sequenceChoice').value = currentSequence()?.id || '';
+      return;
+    }
+    if (drafts.size || unsavedSequenceCanvas()) {
+      closeSequenceForm(false);
+      sequenceId = seq.id;
+      renderSequences();
+      saveView();
+    } else seekStep(seq, seq.position);
+  });
   const bindings = {
     repair: () => post('editJson'),
     insert: () => {
@@ -1434,48 +3145,80 @@
       insertMenu();
     },
     first: insertMenu,
+    firstNetwork: () => {
+      insertAt = null;
+      insertTemplate('mps');
+    },
+    cutBond: () => { if (selectedIndex) cutIndex(selectedIndex); },
+    selectionMenu: () => {
+      if (!board || invalid) return;
+      if (menuOwner === selectionMenu) return hideMenu(true);
+      const {left,bottom} = selectionMenu.getBoundingClientRect();
+      const nodes = selectedNodes();
+      const label = selectedIndex ? 'Index actions' : activeCircuitPart ? 'Circuit part actions' : selectionMenuLabel(nodes);
+      showMenu(label,currentSelectionActions(),left,bottom,selectionMenu);
+    },
     select: () => setTool('select'),
     hand: () => setTool('hand'),
     undo: () => documentAction('undo'),
     redo: () => documentAction('redo'),
-    source: () => post('editJson'),
-    sequence: sequences,
+    source: () => {
+      dimensionEdit?.finish(true);
+      if (!dimensionEdit) documentAction('editJson');
+    },
+    sequence: toggleSidebar,
+    closeSidebar: toggleSidebar,
+    showSequences: () => sidebarView('sequences'),
+    showProperties: () => sidebarView('properties'),
+    newSequence,
+    sequenceActions: () => toggleSequenceActions($('sequenceActions')),
+    insertStep: insertSequenceStep,
+    captureStep: captureSequenceStep,
+    prevStep: () => { const seq=currentSequence(); seekStep(seq,(sequencePreview?.step ?? seq.position)-1); },
+    nextStep: () => { const seq=currentSequence(); seekStep(seq,(sequencePreview?.step ?? seq.position)+1); },
+    exitPreview: exitSequencePreview,
+    restoreStep: restoreSequenceStep,
     export: () => post('exportSvg'),
     out: () => zoom(camera.z / 1.25),
     in: () => zoom(camera.z * 1.25),
-    fit,
-    zoom: () => zoom(1),
-    grid: gridMenu,
-    dimensions: () => { dimensionsVisible = !dimensionsVisible; displayDimensions(); saveView(); },
+    fit: () => fit(),
     close,
     help: () =>
-      modal('Keyboard shortcuts', (body) => {
-        const list = html('div', 'shortcuts');
-        body.append(list);
-        for (const [label, key] of [
-          ['Insert an object', 'I'],
-          ['Select / pan tool', 'V / H'],
-          ['Pan temporarily', 'Hold Space + drag'],
-          ['Fit board', 'F'],
-          ['Select focused object', 'Enter'],
-          ['Select an area', 'Drag on canvas'],
-          ['Select all objects', 'Ctrl / ⌘ + A'],
-          ['Copy / cut / paste selection', 'Ctrl / ⌘ + C / X / V'],
-          ['Duplicate selection', 'Ctrl / ⌘ + D'],
-          ['Add an open index', 'Click an edge +'],
-          ['Connect tensors', 'Drag an edge + or open leg'],
-          ['Edit index size', 'Click a dimension'],
-          ['Add an area to selection', 'Shift + drag'],
-          ['Object actions', 'Right-click / Shift + F10'],
-          ['Extend selection', 'Shift + click / Enter'],
-          ['Move selection', 'Arrow keys'],
-          ['Move five cells', 'Shift + arrows'],
-          ['Deselect / cancel', 'Esc'],
-          ['Delete selection', 'Delete'],
-          ['Undo / redo', 'Ctrl / ⌘ + Z / Shift + Z'],
-          ['Zoom', 'Ctrl + scroll'],
-        ])
-          list.append(html('span', '', label), html('kbd', '', key));
+      modal('Canvas controls', (body) => {
+        const mod = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
+        const groups = {
+          'Navigate': [
+            ['Select or pan tool','V or H'], ['Pan temporarily','Space + drag'],
+            ['Zoom',mod + ' + scroll'], ['Fit board','F'], ['Fit selection','Shift + F'],
+          ],
+          'Draw and edit': [
+            ['Insert an object','I'], ['Edit selected object','Double-click or F2'],
+            ['Add an open index','Click an edge +'], ['Connect tensors','Drag an edge + or open leg'],
+            ['Pin an attachment','Select wire, then drag its handle'], ['Edit a dimension','Click the dimension label'],
+            ['Object actions','Right-click or Shift + F10'],
+          ],
+          'Select and move': [
+            ['Select a focused object','Enter'], ['Select an area','Drag on canvas'],
+            ['Extend selection','Shift + click or drag'], ['Select all objects',mod + ' + A'],
+            ['Move selection','Arrow keys'], ['Move five cells','Shift + arrows'], ['Deselect or cancel','Esc'],
+          ],
+          'Edit history and clipboard': [
+            ['Copy, cut, or paste',mod + ' + C, X, or V'], ['Duplicate selection',mod + ' + D'],
+            ['Delete selection','Delete'], ['Undo',mod + ' + Z'], ['Redo',mod + ' + Shift + Z'],
+          ],
+        };
+        for (const [title, entries] of Object.entries(groups)) {
+          const section = group(body,title);
+          const list = html('dl','shortcuts');
+          for (const [label,key] of entries) {
+            const entry = html('div','shortcut');
+            const value = html('dd');
+            value.append(html('kbd','',key));
+            entry.append(html('dt','',label),value);
+            list.append(entry);
+          }
+          section.append(list);
+        }
       }),
   };
   for (const [id, fn] of Object.entries(bindings)) $(id).addEventListener('click', fn);
@@ -1490,6 +3233,13 @@
   document.addEventListener('keydown', (e) => {
     if (!board || invalid || $('popup').open || e.isComposing || e.altKey || !(e.ctrlKey || e.metaKey)) return;
     const key = e.key.toLowerCase();
+    if (sequencePreview) {
+      if (['a','c','d','s','v','x','y','z'].includes(key)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     if (key === 'a' && canvas.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();
@@ -1501,7 +3251,8 @@
     if (clipboardKey && !e.shiftKey && canvas.contains(e.target)) {
       e.preventDefault();
       e.stopPropagation();
-      clipboardAction(clipboardKey);
+      if (clipboardKey === 'cut' && selectedIndex) cutIndex(selectedIndex);
+      else clipboardAction(clipboardKey);
       return;
     }
     const action = key === 'z' ? (e.shiftKey ? 'redo' : 'undo')
@@ -1516,7 +3267,25 @@
       return;
     const key = e.key.toLowerCase(),
       mod = e.ctrlKey || e.metaKey;
+    if (sequencePreview) {
+      if (key === 'escape' || key === 'f') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === 'escape') exitSequencePreview();
+        else fit();
+      }
+      return;
+    }
     if ((key === 'contextmenu' || (key === 'f10' && e.shiftKey)) && canvas.contains(e.target)) {
+      const circuitControl = circuitTarget(e.target);
+      if (circuitControl && !pending) {
+        e.preventDefault();
+        e.stopPropagation();
+        const box = circuitControl.getBoundingClientRect();
+        circuitTargetMenu(circuitControl.closest('[data-node]').dataset.node,circuitControl,
+          box.left + box.width / 2,box.top + box.height / 2);
+        return;
+      }
       const index=e.target.closest('[data-index]');
       if (index && !pending) {
         e.preventDefault();e.stopPropagation();
@@ -1535,6 +3304,57 @@
       return;
     }
     if (mod) return;
+    const circuitControl = circuitTarget(e.target);
+    const focusedPart = circuitControl && circuitPart(circuitControl.closest('[data-node]').dataset.node,circuitControl);
+    const part = focusedPart?.type === 'gate' && focusedPart.gate === activeCircuitPart?.gate &&
+      activeCircuitPart.endpoint ? activeCircuitPart : focusedPart || activeCircuitPart;
+    if (part && canvas.contains(e.target) && ['delete','backspace'].includes(key)) {
+      e.preventDefault();
+      e.stopPropagation();
+      deleteCircuitPart(part);
+      return;
+    }
+    const direction = {arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]}[key];
+    if (part && direction && canvas.contains(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (part.gate || part.type === 'slot') nudgeCircuitPart(part,...direction);
+      return;
+    }
+    if (circuitControl && (key === 'enter' || key === ' ' || key === 'f2')) {
+      e.preventDefault();
+      e.stopPropagation();
+      activateCircuitTarget(circuitControl.closest('[data-node]').dataset.node,circuitControl,key === 'f2');
+      return;
+    }
+    if (key === 'f2' && (canvas.contains(e.target) || $('selectionTools').contains(e.target))) {
+      const id = e.target.closest('[data-node]')?.dataset.node ?? (selection.size === 1 ? [...selection][0] : undefined);
+      const node = board.nodes.find(item => item.id === id);
+      if (node) {
+        e.preventDefault();
+        e.stopPropagation();
+        editObject(node);
+      }
+      return;
+    }
+    const port = e.target.closest?.('[data-port-placement]');
+    if (port && (key === 'enter' || key === ' ')) {
+      e.preventDefault();
+      e.stopPropagation();
+      editPort(port.dataset.portPlacement);
+      return;
+    }
+    const wireId = e.target.closest?.('[data-wire]')?.dataset.wire;
+    if (canvas.contains(e.target) && (
+      (wireId && (key === 'enter' || key === ' ')) ||
+      ((wireId || selectedIndex) && (key === 'delete' || key === 'backspace'))
+    )) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (key === 'enter' || key === ' ') selectIndex(wireId);
+      else apply([{op:'deleteIndex',index:wireId || selectedIndex}]);
+      return;
+    }
     if (key==='enter' || key===' ') {
       const edge=edgeControl(e.target), dimension=e.target.closest?.('[data-dimension]');
       if (edge || dimension) {
@@ -1552,6 +3372,12 @@
         e.preventDefault();
         return;
       }
+      if (activeCircuitPart) {
+        const {node} = activeCircuitPart;
+        clearCircuitPart();
+        focusNode(node);
+        return;
+      }
       if (firstPort) {
         firstPort = null;
         notice('Connection canceled.');
@@ -1561,7 +3387,7 @@
       canvas.focus();
       return;
     }
-    if (e.target.closest?.('button') && (key === 'enter' || key === ' ')) return;
+    if (e.target.closest?.('button,summary') && (key === 'enter' || key === ' ')) return;
     if (key === ' ') {
       e.preventDefault();
       e.stopPropagation();
@@ -1585,7 +3411,8 @@
     if (key === 'f') {
       e.preventDefault();
       e.stopPropagation();
-      fit();
+      if (e.shiftKey && selection.size) fitSelected();
+      else fit();
       return;
     }
     if (key === 'enter') {
@@ -1643,13 +3470,40 @@
       };
       const first = !board,
         changed = m.revision !== revision;
+      if (changed && sequencePreview) setSequencePreview(undefined);
+      const renameInput = sequenceRename?.input;
+      const sequenceRenameConflict = renameInput && renameInput.value !== renameInput.defaultValue;
       const conflict = reconcileProperties(m.board);
       pending = false;
       invalid = false;
       drag = null;
       clearDragVisuals();
       $('invalid').hidden = true;
+      confirmInserts(m.board, m.revision);
       board = m.board;
+      if (circuitSubmission) {
+        const {id,changes} = circuitSubmission;
+        const node = board.nodes.find(item => item.id === id);
+        if (node && Object.entries(changes).every(([key,value]) => JSON.stringify(node[key]) === JSON.stringify(value))) {
+          circuitSubmission = undefined;
+          close();
+        }
+      }
+      const insertedNote = insertedNoteId && board.nodes.find((n) => n.id === insertedNoteId && n.kind === 'note');
+      if (insertedNote) insertedNoteId = undefined;
+      axisSubmission?.confirm(board);
+      if (requestedSequence && board.sequences?.some(seq => seq.id === requestedSequence))
+        sequenceId = requestedSequence;
+      requestedSequence = undefined;
+      const selectedAxis = board.nodes.find(node => node.id === indexInspectorNode)?.axes?.find(axis => axis.id === indexInspectorAxis);
+      if (selectedIndex && selectedAxis && selectedAxis.index !== selectedIndex) {
+        selectedIndex = selectedAxis.index;
+        post('selection',{ids:[],index:selectedIndex});
+      }
+      if (!board.indices.some(index => index.id === selectedIndex)) {
+        if (selectedIndex && active.dataset.wire === selectedIndex) canvas.focus({preventScroll:true});
+        selectedIndex = undefined;
+      }
       const dimensionConflict=dimensionEdit && board.indices.find(i=>i.id===dimensionEdit.id)?.dim !== dimensionEdit.initial;
       if (dimensionConflict) dimensionEdit.finish(false);
       revision = m.revision;
@@ -1659,6 +3513,15 @@
           .filter((n) => (editSelectionAfter ? !editSelectionAfter.has(n.id) : selection.has(n.id)))
           .map((n) => n.id),
       );
+      if (activeCircuitPart) {
+        const part = activeCircuitPart;
+        const node = circuitNode(part.node);
+        const missing = !node || selection.size !== 1 || !selection.has(part.node) ||
+          (part.gate && !node.gates.some(item => item.id === part.gate)) ||
+          (part.wire && !node.wires.some(item => item.id === part.wire)) ||
+          (part.type === 'stage' && part.column >= window.AxonquillCircuit.layoutCircuit(node,board.grid).columnCount);
+        if (missing) activeCircuitPart = undefined;
+      }
       if (editSelectionAfter) {
         editSelectionAfter = undefined;
         post('selection', { ids: [...selection] });
@@ -1666,6 +3529,7 @@
       if (changed && firstPort && !board.nodes.some((n) => n.axes?.some((a) => a.id === firstPort)))
         firstPort = null;
       properties();
+      renderSequences();
       draw();
       if (autoFitAfter || (first && !prior.camera)) fit();
       autoFitAfter = false;
@@ -1678,8 +3542,10 @@
           if (fieldFocus.start != null) input.setSelectionRange(fieldFocus.start, fieldFocus.end);
         }
       }
+      if (insertedNote) editObject(insertedNote);
       if (firstPort) notice('Choose a second open index to connect.');
       if (conflict) notice(conflict, true);
+      if (sequenceRenameConflict) notice('The board changed while renaming. Reopen Rename to edit the latest version.',true);
       if (afterProperties.length) {
         const waiting = afterProperties;
         afterProperties = [];
@@ -1688,26 +3554,68 @@
         clearTimeout(propertyTimer);
         propertyTimer = setTimeout(flushProperties, 450);
       }
-      for (const id of ['insert', 'grid', 'select', 'hand', 'sequence', 'export']) $(id).disabled = false;
+      for (const id of ['insert', 'grid', 'zoom', 'select', 'hand', 'sequence', 'export']) $(id).disabled = false;
     } else if (m.type === 'error') {
+      focusSequenceStep = undefined;
+      closeSequencePopup(sequencePopup.contains(document.activeElement));
+      requestedSequence = undefined;
       pending = false;
       editSelectionAfter = undefined;
+      insertedNoteId = undefined;
+      pendingInsert = undefined;
+      pendingFileInserts.clear();
+      axisSubmission?.reject(m.message);
+      circuitSubmission?.reject(m.message);
+      circuitSubmission = undefined;
       autoFitAfter = false;
       afterProperties = [];
       propertyBatch = undefined;
       notice(m.invalid ? '' : m.message, true);
       if (m.invalid) {
+        for (const id of ['canvasSettings', 'zoomOptions']) $(id).hidePopover();
+        sequenceRename?.finish(false,false);
         dimensionEdit?.finish(false);
         invalid = true;
+        setSequencePreview(undefined);
+        renderSelectionTools([]);
+        cutAnchor = undefined;
+        positionCutBond();
         $('invalid').hidden = false;
         $('invalidReason').textContent = m.message;
         world.replaceChildren();
-        inspector.hidden = true;
+        updateSidebar();
         $('empty').hidden = true;
         drag = null;
         clearDragVisuals();
-        for (const id of ['insert', 'grid', 'select', 'hand', 'sequence', 'export']) $(id).disabled = true;
+        for (const id of ['insert', 'grid', 'zoom', 'select', 'hand', 'sequence', 'export']) $(id).disabled = true;
       }
+    } else if (m.type === 'agentView' && board) {
+      const v=m.settings;
+      if (v.dimensionsVisible !== undefined) {dimensionsVisible=v.dimensionsVisible; displayDimensions();}
+      if (v.sequenceOpen !== undefined || v.sequenceId !== undefined) {
+        rememberSidebarScroll();
+        exitSequencePreview();
+        if (v.sequenceId !== undefined) sequenceId=v.sequenceId;
+        sidebarOpen=v.sequenceOpen ?? true;
+        if (sidebarOpen) sidebarTab = 'sequences';
+        renderSequences();
+        updateSidebar();
+      }
+      if (v.fit) fit();
+      if (v.zoom !== undefined) zoom(v.zoom);
+      const scale=camera.z*board.grid;
+      if (v.center) {
+        camera.x=canvas.clientWidth/2-v.center.x*scale;
+        camera.y=canvas.clientHeight/2-v.center.y*scale;
+        cameraView();
+      }
+      saveView();
+      post('agentViewResult',{requestId:m.requestId,view:{zoom:camera.z,center:{
+        x:(canvas.clientWidth/2-camera.x)/scale,y:(canvas.clientHeight/2-camera.y)/scale
+      },dimensionsVisible,sequenceOpen:!$('sequencePanel').hidden,sequenceId:sequenceId??null}});
+    } else if (m.type === 'agentSelection') {
+      if (m.index) selectIndex(m.index);
+      else selected(m.ids);
     } else if (m.type === 'pasted') {
       selected(m.ids);
       canvas.focus();

@@ -9,7 +9,16 @@ async function checkKeyboard(page, frame, boardPath) {
   const basis = frame.locator('[data-node="basis"]');
   const canvas = frame.locator('#canvas');
   const input = frame.getByRole('textbox', {name:'Label', exact:true});
-  const valueOnDisk = async () => JSON.parse(await fs.readFile(boardPath, 'utf8')).nodes.find((n) => n.id === 'basis').label;
+  const valueOnDisk = async () => {
+    const text = await fs.readFile(boardPath, 'utf8');
+    try {
+      return JSON.parse(text).nodes.find(n => n.id === 'basis').label;
+    } catch (error) {
+      // VS Code can truncate and rewrite the file while autosave is in progress.
+      if (!(error instanceof SyntaxError)) throw error;
+      return undefined;
+    }
+  };
   const display = basis.locator('.node-label');
   await basis.click();
   await input.fill('First edit');
@@ -25,18 +34,21 @@ async function checkKeyboard(page, frame, boardPath) {
   await expect(frame.locator('[aria-pressed="true"][data-node]')).toHaveCount(1);
   await page.keyboard.press(modifier + '+z');
   await expect(display).toHaveText('First edit');
+  await expect.poll(valueOnDisk).toBe('First edit');
   await frame.locator('#redo').click();
   await expect(display).toHaveText('Second edit');
+  await expect.poll(valueOnDisk).toBe('Second edit');
   await frame.locator('#undo').click();
   await expect(display).toHaveText('First edit');
+  await expect.poll(valueOnDisk).toBe('First edit');
   await canvas.focus();
   await page.keyboard.press(modifier + '+Shift+z');
   await expect(display).toHaveText('Second edit');
+  await expect.poll(valueOnDisk).toBe('Second edit');
   await page.keyboard.press(modifier + '+z');
   await expect(display).toHaveText('First edit');
   await page.keyboard.press(modifier + '+z');
   await expect(display).toHaveText(initialLabel);
-  await page.keyboard.press(modifier + '+s');
   await expect.poll(valueOnDisk).toBe(initialLabel);
   await canvas.focus();
   await page.keyboard.press(modifier + '+a');

@@ -33,15 +33,18 @@ test('create, drag, connect and edit dimensions on the canvas',async t=>{
   await expect(handle('A','right')).toBeHidden();
   await a.click();
   await expect(handle('A','right')).toBeVisible();
+  const placement = await handle('A','right').getAttribute('transform');
   await handle('A','right').click();
   const open=page.locator('[data-port]');
   await expect(open).toHaveCount(1);
+  await expect(handle('A','right')).toHaveAttribute('transform',placement);
   const aIndex=board.nodes[0].axes[0].index;
   const dimension=()=>page.locator(`[data-dimension="${aIndex}"]`);
   await dimension().click();
   const input=page.getByRole('textbox',{name:'Index dimension'});
   await input.fill('χ'); await input.press('Enter');
   await expect.poll(()=>board.indices[0].dim).toBe('χ');
+  await expect(dimension()).toContainText('χ');
   const center=async locator=>{
     const r=await locator.boundingBox();return {x:r.x+r.width/2,y:r.y+r.height/2};
   };

@@ -14,6 +14,8 @@ function register(vscode, context) {
     ['get_selection', 'axonquill.getSelection'],
     ['apply_operations', 'axonquill.applyOperations']
   ]);
+  const actions = new Set(['export_svg','get_sequences','get_view','set_view','copy_selection','set_selection','save_board','undo','redo','import_plot','refresh_plot','open_code_reference','create_board','open_board']);
+  const guarded = new Set(['apply_operations','set_selection','set_view','save_board','undo','redo','import_plot','refresh_plot','open_code_reference']);
   function folderPath(folder) {
     return ['file','vscode-remote'].includes(folder?.uri.scheme) ? folder.uri.fsPath : undefined;
   }
@@ -43,16 +45,18 @@ function register(vscode, context) {
       }
       const {tool, args, scope} = JSON.parse(Buffer.concat(chunks).toString());
       if (tool === 'ping') return reply(200,{result:id});
-      if (!commands.has(tool)) return reply(400, {error: 'Unknown board tool.'});
+      if (!commands.has(tool) && !actions.has(tool)) return reply(400, {error: 'Unknown board tool.'});
       let input = [];
-      if (tool === 'apply_operations') {
+      if (guarded.has(tool)) {
         const current = await vscode.commands.executeCommand('axonquill.getBoard');
         await checkScope(scope, current.uri);
         if (current.uri !== args.uri) throw new Error('The active board changed. Read it again before applying edits.');
         if (args.expectedDocumentId !== current.documentId) throw new Error('The document was reopened. Read the board again before applying edits.');
-        input = [{uri: current.uri, expectedDocumentId:current.documentId, expectedRevision: args.expectedRevision, operations: args.operations}];
+        input = [{...args,uri:current.uri,expectedDocumentId:current.documentId}];
       }
-      const result = await vscode.commands.executeCommand(commands.get(tool), ...input);
+      const result = actions.has(tool)
+        ? await vscode.commands.executeCommand('axonquill.agentAction',{tool,args,scope})
+        : await vscode.commands.executeCommand(commands.get(tool), ...input);
       if (tool !== 'apply_operations') await checkScope(scope,result.uri);
       reply(200, {result});
     } catch (error) {

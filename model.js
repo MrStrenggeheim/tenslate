@@ -3,9 +3,11 @@
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { primitives } = require('./media/notation');
-const SIDES = ['top', 'right', 'bottom', 'left'];
+const { portDirections, portSlots, arrangement } = require('./media/geometry');
+const { CIRCUIT_FIELDS, validateCircuit, circuitChanges, teleportation } = require('./circuit-model');
 const TEMPLATES = ['empty', 'mps', 'mpo', 'peps', 'ring', 'ttn', 'tucker', 'cp', 'mera', 'circuit'];
-const SIZES = { tensor: [2, 2], note: [7, 4], equation: [8, 3], code: [7, 3], plot: [9, 5] };
+const SIZES = { tensor: [2, 2], note: [7, 4], equation: [8, 3], code: [7, 3], plot: [9, 5], circuit: [30, 13] };
+const SOURCE_PATH_BASES = ['workspace', 'board', 'absolute'];
 const SHAPES = ['rect', 'ellipse', 'triangle', 'diamond', 'polygon'];
 const identities = prefix => prefix + '-' + randomUUID();
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
@@ -13,6 +15,16 @@ const record = value => value !== null && typeof value === 'object' && !Array.is
 const integer = value => Number.isSafeInteger(value) && Math.abs(value) <= 1000000;
 const dimension = value => (Number.isSafeInteger(value) && value > 0) || (typeof value === 'string' && value.trim().length > 0);
 const isTensor = node => Array.isArray(node.axes);
+function validatePort(port) {
+  if (record(port) && Object.hasOwn(port,'angle')) {
+    assert(Object.keys(port).length === 1 && Number.isFinite(port.angle) && port.angle >= 0 && port.angle < 360,
+      'Choose a port angle from 0 up to 360 degrees.');
+    return;
+  }
+  assert(record(port) && Object.keys(port).length === 2 && portDirections.includes(port.side) &&
+    Number.isInteger(port.slot) && port.slot >= 1 && port.slot <= portSlots,
+  'Choose a port side and a whole-number slot from 1 to ' + portSlots + '.');
+}
 const allAxes = board => board.nodes.flatMap(node => node.axes || []);
 const find = (array, id, noun) => {
   const item = array.find(value => value.id === id);
@@ -77,7 +89,9 @@ function validateCore(board) {
   const indexIds = new Set();
   for (const index of board.indices) {
     unique(index, 'index');
+    assert(index.label === undefined || typeof index.label === 'string', 'An index label must be text.');
     assert(dimension(index.dim), 'Index ' + index.id + ' needs a positive or symbolic dimension.');
+    assert(index.attachment === undefined || index.attachment === 'center', 'Unknown index attachment: ' + index.attachment);
     indexIds.add(index.id);
   }
   const used = new Set();
@@ -91,16 +105,23 @@ function validateCore(board) {
       for (const axis of node.axes) {
         unique(axis, 'axis');
         assert(indexIds.has(axis.index), 'Axis ' + axis.id + ' references an unknown index.');
-        assert(SIDES.includes(axis.side), 'Axis ' + axis.id + ' needs a side: ' + SIDES.join(', '));
+        assert(portDirections.includes(axis.side), 'Axis ' + axis.id + ' needs a direction: ' + portDirections.join(', '));
+        if (axis.port !== undefined) validatePort(axis.port);
         used.add(axis.index);
       }
     } else {
       assert(node.axes === undefined, 'Only tensor notations can carry axes.');
     }
+    if (node.kind === 'circuit') validateCircuit(node);
+    else assert(node.columns === undefined, 'Only circuits can have a column count.');
     if (['note', 'equation'].includes(node.kind)) assert(typeof node.text === 'string', 'Text and equation objects need text.');
     if (['code', 'plot'].includes(node.kind)) assert(typeof node.path === 'string', 'Code and plot objects need a path string.');
+    if (node.pathBase !== undefined) {
+      assert(['code', 'plot'].includes(node.kind) && SOURCE_PATH_BASES.includes(node.pathBase),
+        'Only code and plot sources can specify a path base of workspace, board, or absolute.');
+    }
     if (node.line !== undefined) assert(Number.isSafeInteger(node.line) && node.line >= 1, 'Code line numbers begin at 1.');
-    for (const key of ['symbol', 'xLabel', 'yLabel']) if (node[key] !== undefined) assert(typeof node[key] === 'string', key + ' must be text.');
+    for (const key of ['symbol', 'xLabel', 'yLabel', 'xColumn', 'yColumn']) if (node[key] !== undefined) assert(typeof node[key] === 'string', key + ' must be text.');
     if (node.points !== undefined) assert(Array.isArray(node.points) && node.points.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)), 'Plot points must be pairs of finite numbers.');
   }
   for (const index of indexIds) assert(used.has(index), 'Unused index: ' + index);
@@ -140,19 +161,29 @@ function addNode(board, spec) {
   const kind = spec.kind || 'tensor';
   const sizes = Object.hasOwn(SIZES, kind) ? SIZES[kind] : SIZES.tensor;
   const ordinal = board.nodes.filter(n => n.kind === kind).length + 1;
-  const fallback = {tensor: 'T' + ordinal, note: 'Note', equation: 'Equation', code: 'Code reference', plot: 'Plot'};
+  const fallback = {tensor: 'T' + ordinal, note: 'Note', equation: 'Equation', code: 'Code reference', plot: 'Plot', circuit: 'Quantum circuit'};
   const node = { id: spec.id ?? identities('n'), kind, label: spec.label ?? (Object.hasOwn(fallback, kind) ? fallback[kind] : kind),
     x: spec.x ?? 2, y: spec.y ?? 2, w: spec.w ?? sizes[0], h: spec.h ?? sizes[1] };
   if (kind === 'tensor' || !Object.hasOwn(SIZES, kind)) node.axes = spec.axes ? structuredClone(spec.axes) : [];
   if (kind === 'note' || kind === 'equation') node.text = spec.text ?? '';
   if (kind === 'code' || kind === 'plot') node.path = spec.path ?? '';
-  for (const key of ['symbol', 'line', 'points', 'xLabel', 'yLabel', 'notation']) if (spec[key] !== undefined) node[key] = structuredClone(spec[key]);
+  if (kind === 'circuit') {
+    assert(spec.axes === undefined, 'Only tensor notations can carry axes.');
+    node.wires = ['q0', 'q1'].map(id => ({id, label:id, kind:'quantum'}));
+    node.gates = [];
+    for (const key of CIRCUIT_FIELDS) if (spec[key] !== undefined) node[key] = structuredClone(spec[key]);
+  } else {
+    assert(CIRCUIT_FIELDS.every(key => spec[key] === undefined),
+      'Only circuits can be added with wires, gates, stages or a column count.');
+  }
+  for (const key of ['pathBase', 'symbol', 'line', 'points', 'xLabel', 'yLabel', 'xColumn', 'yColumn', 'notation']) if (spec[key] !== undefined) node[key] = structuredClone(spec[key]);
   board.nodes.push(node);
   return node;
 }
 
-function indexFor(board, dim) {
+function indexFor(board, dim, attachment) {
   const index = { id: identities('i'), dim };
+  if (attachment) index.attachment = attachment;
   board.indices.push(index);
   return index.id;
 }
@@ -169,8 +200,8 @@ function leg(board, node, side = 'bottom', dim = 2) {
   return attach(node, index, side);
 }
 
-function bond(board, a, sideA, b, sideB, dim = 4) {
-  const index = indexFor(board, dim);
+function bond(board, a, sideA, b, sideB, dim = 4, attachment) {
+  const index = indexFor(board, dim, attachment);
   attach(a, index, sideA);
   attach(b, index, sideB);
 }
@@ -194,7 +225,7 @@ function template(board, name, x, y) {
       const cell = site(c*6, r*5, 'A' + (r+1) + (c+1), 'state');
       if (c) bond(board, cells.at(-1), 'right', cell, 'left');
       if (r) bond(board, cells[(r-1)*3+c], 'bottom', cell, 'top');
-      leg(board, cell);
+      leg(board, cell, 'bottom-right');
       cells.push(cell);
     }
   } else if (name === 'ring') {
@@ -205,7 +236,7 @@ function template(board, name, x, y) {
     const outward = ['top','top','right','bottom','bottom','left'];
     sites.forEach((cell,i) => {
       const next = (i+1) % sites.length;
-      bond(board,cell,outgoing[i],sites[next],incoming[next]);
+      bond(board,cell,outgoing[i],sites[next],incoming[next],4,'center');
       leg(board,cell,outward[i]);
     });
   } else if (name === 'ttn') {
@@ -230,15 +261,13 @@ function template(board, name, x, y) {
     const left = site(2,0,'W1','isometry'), right = site(10,0,'W2','isometry'), unitary = site(6,5,'U','unitary');
     for (const cell of [left,right]) { leg(board,cell,'top',4); leg(board,cell,'bottom',4); bond(board,cell,'bottom',unitary,'top'); }
     leg(board,unitary,'bottom',4); leg(board,unitary,'bottom',4);
-  } else {
-    const h = site(0,0,'H','unitary'), c = site(6,2,'CX','unitary'), u = site(12,4,'U','unitary');
-    leg(board,h,'left'); bond(board,h,'right',c,'left',2); leg(board,c,'left');
-    leg(board,c,'right'); bond(board,c,'right',u,'left',2); leg(board,u,'right');
+  } else if (name === 'circuit') {
+    addNode(board, {kind:'circuit', x, y, ...teleportation()});
   }
 }
 
 function createBoard(name = 'empty') {
-  const board = {schemaVersion:1, grid:32, nodes:[], indices:[], output:[], notations:[]};
+  const board = {schemaVersion:1, grid:24, nodes:[], indices:[], output:[], notations:[]};
   template(board, name, 2, 2);
   return validate(board);
 }
@@ -246,6 +275,18 @@ function createBoard(name = 'empty') {
 function selection(board, ids, min = 1) {
   assert(Array.isArray(ids) && ids.length >= min && ids.length === new Set(ids).size, 'Select at least ' + min + ' distinct object(s).');
   return ids.map(id => findNode(board,id));
+}
+
+function arrangeNodes(board, op) {
+  assert(['x', 'y'].includes(op.axis), 'Choose the x or y arrangement axis.');
+  if (op.op === 'align') {
+    assert(['start', 'center', 'end'].includes(op.anchor), 'Choose the start, center or end alignment.');
+  }
+  const nodes = selection(board, op.ids, op.op === 'align' ? 2 : 3);
+  const changes = arrangement(nodes, op);
+  assert(changes, 'There is not enough space between the outer objects to distribute without overlap.');
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  for (const {id, position} of changes) byId.get(id)[op.axis] = position;
 }
 
 function cleanIndices(board) {
@@ -385,23 +426,32 @@ function connect(board, op) {
   const a = find(axes,op.a,'axis'), b = find(axes,op.b,'axis');
   assert(a.index !== b.index, 'Choose two distinct open indices.');
   for (const axis of [a,b]) assert(axes.filter(other => other.index === axis.index).length === 1 && board.output.includes(axis.index), 'Connect requires two open legs.');
-  const aDim = find(board.indices,a.index,'index').dim;
-  assert(aDim === find(board.indices,b.index,'index').dim, 'The two indices have different dimensions.');
+  const index = find(board.indices,a.index,'index');
+  const target = find(board.indices,b.index,'index');
+  assert(index.dim === target.dim, 'The two indices have different dimensions.');
+  if (!index.label && target.label) index.label = target.label;
+  if (op.attachment !== undefined) index.attachment = op.attachment;
   const old = b.index;
   b.index = a.index;
   board.output = board.output.filter(id => id !== old && (op.retain || id !== a.index));
+  if (index.attachment === 'center' && !op.retain) {
+    // Preserve routing precedence when an older open leg is reused for a new bond.
+    board.indices.splice(board.indices.indexOf(index),1);
+    board.indices.push(index);
+  }
   cleanIndices(board);
 }
 
 function connectEdges(board, op) {
   const axes = allAxes(board);
   function endpoint(spec) {
-    assert(record(spec) && SIDES.includes(spec.side), 'Choose a tensor edge.');
+    assert(record(spec) && portDirections.includes(spec.side), 'Choose a port direction.');
     const node = tensor(board,spec.node);
-    const onSide = node.axes.filter(a => a.side === spec.side && board.output.includes(a.index)
+    const onSide = node.axes.filter(a => (spec.axis ? a.id === spec.axis : a.side === spec.side)
+      && board.output.includes(a.index)
       && axes.filter(other => other.index === a.index).length === 1);
     if (spec.axis) assert(onSide.some(a => a.id === spec.axis), 'The selected leg is no longer open on this edge.');
-    return {node, side:spec.side, available:spec.axis ? onSide.filter(a => a.id === spec.axis) : onSide};
+    return {node, side:spec.side, available:spec.axis || op.reuseOpen !== false ? onSide : []};
   }
   const a = endpoint(op.from), b = endpoint(op.to);
   const dim = axis => find(board.indices,axis.index,'index').dim;
@@ -420,7 +470,7 @@ function connectEdges(board, op) {
   const preserveTarget = !left && !!right;
   left ??= leg(board,a.node,a.side,dimension);
   right ??= leg(board,b.node,b.side,dimension);
-  connect(board,preserveTarget ? {a:right.id,b:left.id} : {a:left.id,b:right.id});
+  connect(board,{...(preserveTarget ? {a:right.id,b:left.id} : {a:left.id,b:right.id}),attachment:op.attachment});
 }
 
 function joinIndex(board, op) {
@@ -496,16 +546,54 @@ function unfuse(board, op) {
 
 function sequence(board, op) {
   const seq = find(board.sequences || [],op.id,'sequence');
+  const length = seq.frames.length;
+  const validStep = step => Number.isInteger(step) && step >= 0 && step < length;
+  if (op.op === 'renameSequence' || op.op === 'renameStep' || op.op === 'duplicateSequence') {
+    const label = op.op === 'duplicateSequence' && op.label === undefined ? seq.label + ' (copy)' : op.label;
+    assert(typeof label === 'string' && label.trim(), 'Enter a nonempty name.');
+    if (op.op === 'duplicateSequence') {
+      board.sequences.push({...structuredClone(seq),id:op.newId ?? identities('seq'),label:label.trim()});
+    } else if (op.op === 'renameStep') {
+      assert(validStep(op.step),'Choose an existing sequence step.');
+      seq.frames[op.step].label = label.trim();
+    } else seq.label = label.trim();
+    return;
+  }
   const canvas = canvasState(board);
   const current = seq.frames[seq.position];
   const atCheckpoint = isDeepStrictEqual(canvas,canvasState(current.state));
+  function restore(step) {
+    delete board.tensorShape;
+    Object.assign(board,structuredClone(seq.frames[step].state));
+    seq.position = step;
+  }
+  if (op.op === 'insertStep') {
+    assert(validStep(op.step) || op.step === length,'Choose an insertion position from zero to the number of steps.');
+    seq.frames.splice(op.step,0,{label:op.label ?? 'Step ' + (length+1),state:structuredClone(canvas)});
+    seq.position = op.step;
+    return;
+  }
+  if (op.op === 'moveStep') {
+    assert(validStep(op.from) && validStep(op.to),'Choose existing steps to reorder.');
+    const [moved] = seq.frames.splice(op.from,1);
+    seq.frames.splice(op.to,0,moved);
+    seq.position = seq.frames.indexOf(current);
+    return;
+  }
+  if (op.op === 'deleteStep') {
+    assert(validStep(op.step),'Choose an existing sequence step.');
+    assert(length > 1,'Keep at least one step in a sequence.');
+    if (op.step === seq.position) assert(atCheckpoint,'Capture canvas edits before deleting the current step.');
+    seq.frames.splice(op.step,1);
+    if (op.step === seq.position) restore(Math.min(op.step,seq.frames.length-1));
+    else seq.position = seq.frames.indexOf(current);
+    return;
+  }
   if (op.op === 'seekSequence') {
-    assert(Number.isInteger(op.step) && op.step >= 0 && op.step < seq.frames.length,'Choose an existing sequence step.');
+    assert(validStep(op.step),'Choose an existing sequence step.');
     const savedCanvas = atCheckpoint || board.sequences.some(other => isDeepStrictEqual(canvas,canvasState(other.frames[other.position].state)));
     assert(savedCanvas,'The canvas has edits since its last checkpoint. Save a new step or undo those edits before playback.');
-    delete board.tensorShape;
-    Object.assign(board,structuredClone(seq.frames[op.step].state));
-    seq.position = op.step;
+    restore(op.step);
     return;
   }
   assert(seq.position === seq.frames.length-1,'New steps extend the last frame. Start a new sequence here to branch.');
@@ -524,8 +612,9 @@ function sequence(board, op) {
   seq.position = seq.frames.length-1;
 }
 
-const sequenceActions = new Set(['createSequence','appendStep','recordStep','seekSequence','deleteSequence']);
-const editable = new Set(['label','x','y','w','h','text','line','symbol','path','points','xLabel','yLabel','notation']);
+const sequenceActions = new Set(['createSequence','renameSequence','renameStep','duplicateSequence',
+  'appendStep','recordStep','insertStep','moveStep','deleteStep','seekSequence','deleteSequence']);
+const editable = new Set(['label','x','y','w','h','text','line','symbol','path','pathBase','points','xLabel','yLabel','xColumn','yColumn','notation']);
 function run(board, op) {
   assert(record(op), 'Each operation must be an object.');
   switch (op.op) {
@@ -540,9 +629,29 @@ function run(board, op) {
       break;
     }
     case 'move': Object.assign(findNode(board,op.id),{x:op.x,y:op.y}); break;
+    case 'align':
+    case 'distribute': arrangeNodes(board,op); break;
     case 'update': {
-      assert(record(op.changes) && Object.keys(op.changes).every(key=>editable.has(key)), 'Update accepts presentation, source, and content fields only.');
-      Object.assign(findNode(board,op.id),structuredClone(op.changes)); break;
+      const node = findNode(board,op.id);
+      assert(record(op.changes) && Object.keys(op.changes).every(key =>
+        editable.has(key) || (node.kind === 'circuit' && CIRCUIT_FIELDS.includes(key))),
+      'Update accepts presentation, source, and content fields for this object.');
+      Object.assign(node,structuredClone(op.changes)); break;
+    }
+    case 'insertCircuitWire':
+    case 'updateCircuitWire':
+    case 'deleteCircuitWire':
+    case 'insertCircuitColumn':
+    case 'deleteCircuitColumn':
+    case 'insertCircuitStage':
+    case 'updateCircuitStage':
+    case 'deleteCircuitStage':
+    case 'placeCircuitGate':
+    case 'updateCircuitGate':
+    case 'deleteCircuitGate': {
+      const node = findNode(board, op.id);
+      Object.assign(node, structuredClone(circuitChanges(node, op)));
+      break;
     }
     case 'grid': board.grid = op.size; break;
     case 'tensorShape':
@@ -551,12 +660,28 @@ function run(board, op) {
       break;
     case 'leg': leg(board,tensor(board,op.id),op.side,op.dim); break;
     case 'connectEdges': connectEdges(board,op); break;
+    case 'setPort': {
+      const axis = find(allAxes(board),op.axis,'axis');
+      if (op.port === null) delete axis.port;
+      else {
+        validatePort(op.port);
+        axis.port = structuredClone(op.port);
+      }
+      break;
+    }
     case 'setDimension': {
       const index = find(board.indices,op.index,'index');
       assert(op.expected === undefined || index.dim === op.expected,'The index dimension changed. Edit its current value.');
       assert(dimension(op.dim),'Use a positive integer or a symbolic dimension.');
       assert(index.dim === op.dim || !allAxes(board).some(a=>a.index===op.index && a.factors), 'Unfuse this index before changing its dimension.');
       index.dim = op.dim;
+      break;
+    }
+    case 'setIndexLabel': {
+      const index = find(board.indices,op.index,'index');
+      assert(typeof op.label === 'string','An index label must be text.');
+      if (op.label.trim()) index.label = op.label.trim();
+      else delete index.label;
       break;
     }
     case 'delete': remove(board,op.ids); break;
@@ -566,6 +691,15 @@ function run(board, op) {
     case 'connect': connect(board,op); break;
     case 'joinIndex': joinIndex(board,op); break;
     case 'setOutput': board.output = structuredClone(op.indices); break;
+    case 'deleteIndex':
+      find(board.indices, op.index, 'index');
+      for (const node of board.nodes) {
+        if (node.axes?.some(axis => axis.index === op.index)) {
+          node.axes = node.axes.filter(axis => axis.index !== op.index);
+        }
+      }
+      cleanIndices(board);
+      break;
     case 'disconnect': {
       const axes = allAxes(board);
       const a = find(axes,op.axis,'axis');
@@ -591,6 +725,12 @@ function run(board, op) {
     }
     case 'appendStep':
     case 'recordStep':
+    case 'renameSequence':
+    case 'renameStep':
+    case 'duplicateSequence':
+    case 'insertStep':
+    case 'moveStep':
+    case 'deleteStep':
     case 'seekSequence': sequence(board,op); break;
     case 'deleteSequence': {
       const seq = find(board.sequences || [],op.id,'sequence');
@@ -608,4 +748,4 @@ function apply(board, operations) {
   return next;
 }
 
-module.exports = {createBoard, validate, apply, TEMPLATES, extractSelection};
+module.exports = {createBoard, validate, apply, TEMPLATES, extractSelection, SOURCE_PATH_BASES};

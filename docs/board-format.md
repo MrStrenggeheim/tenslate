@@ -24,6 +24,13 @@ Changing the grid size preserves every object's cell coordinates.
 
 Each tensor's `axes` array records axis order.
 An axis has its own stable `id`, an `index` reference and a `side` for drawing the port.
+The four cardinal directions and four neighboring diagonals are valid sides.
+An optional `port` object pins the attachment by an `angle` in degrees clockwise from the top, or by a `side` and a `slot` from 1 through 9.
+Open legs extend perpendicular to the outline at the attachment point.
+At a sharp vertex, the leg follows the outward bisector of the adjoining edges.
+The optional index `label` is a display name shared by all occurrences of that index.
+The ring template and canvas connection handles set `"attachment": "center"` so the first eligible bond between two tensors meets their outlines along the center line.
+Open legs and additional parallel bonds use their axis sides for placement.
 Two occurrences of one index on the same tensor form a trace when that index is summed.
 An index appearing on three or more axes forms a hyperedge.
 Any shared index listed in `output` survives contraction once, as in batched matrix multiplication.
@@ -32,9 +39,25 @@ Removing an index from `output` designates it for summation when its last occurr
 Store Markdown and LaTeX together in the `text` of a `note` node.
 For example, `"text":"**Bond dimension** $\\chi = 4$"` mixes Markdown emphasis and inline math.
 Legacy `equation` nodes accept raw TeX.
-Code references carry a workspace-relative `path`, with an optional `symbol` or one-based `line`.
-Plots carry a source `path`, optional `xLabel` and `yLabel`, and a snapshot of numeric `[x,y]` pairs in `points`.
+Code references carry a source `path`, with an optional `symbol` or one-based `line`.
+Plots carry a source `path`, optional columns and axis labels, and a snapshot of numeric `[x,y]` pairs in `points`.
+`xColumn` and `yColumn` identify the columns used for reloads independently of the axis labels.
 The example CSV contains illustrative data.
+
+### File source paths
+
+| `pathBase` | How Axonquill resolves `path` |
+| --- | --- |
+| Omitted | From the containing workspace folder, or from the board folder when opened on its own. |
+| `workspace` | From the workspace folder that contains the board. |
+| `board` | From the directory containing the board file, including when it is opened in a workspace. |
+| `absolute` | A full path on the board’s filesystem that the user explicitly chose in VS Code. |
+
+Relative paths must stay inside their base directory after resolving symlinks.
+Absolute paths are stored in the board JSON, so sharing the board also shares those path strings.
+Approval to open or read an absolute path is stored in the local VS Code extension profile and scoped to the board URI and the canonical file path.
+Opening a board displays its saved plot points, and linked files are read on explicit import, open, or refresh.
+`import_plot` through MCP accepts workspace-relative and board-relative paths.
 
 ## Add a graphical notation
 
@@ -92,11 +115,16 @@ Read generated axis and index IDs from the resulting document.
 | `add` | `kind`, optional `id,label,x,y,w,h` and kind-specific fields | Insert an object. |
 | `defineNotation` | `notation:{id,label,shape,points?}` | Register a tensor kind on this board. |
 | `move` | `id,x,y` | Move one object. |
+| `align` | `ids` (2+), `axis`, `anchor` | Align objects to an edge or the center of their combined bounds. |
+| `distribute` | `ids` (3+), `axis` | Evenly space object edges between the fixed outer objects. |
 | `update` | `id,changes` | Edit content, geometry, label or source fields. |
 | `grid` | `size` | Set pixels per cell. |
 | `leg` | `id`, optional `side,dim` | Add an open output axis. |
-| `connectEdges` | `from,to` containing `node,side` and optional `axis` | Join tensor edges in one transaction, reusing eligible open axes. |
+| `connectEdges` | `from,to` with `node,side` and optional `axis`, optional `reuseOpen,attachment` | Join tensor edges and optionally require an explicit axis before reusing an open leg. |
 | `setDimension` | `index,dim` | Change the shared dimension across all occurrences. |
+| `setPort` | Axis ID `axis`, `port:{angle}`, `port:{side,slot}` or `null` | Pin an attachment point or return the axis to automatic placement. |
+| `setIndexLabel` | `index,label` | Change the displayed name while keeping the index ID. |
+| `deleteIndex` | `index` | Remove the index and each attached axis. |
 | `connect` | Axis IDs `a,b`, optional `retain:true` | Join equally sized open legs and optionally retain the result as an output. |
 | `joinIndex` | `axis,index` | Attach an open leg to an existing index of the same dimension. |
 | `disconnect` | `axis` | Detach an occurrence and expose both sides. |
@@ -108,6 +136,13 @@ Read generated axis and index IDs from the resulting document.
 | `unfuse` | `id,axis` | Restore an open fused axis's factors and their original ordering. |
 | `clone` | `ids`, optional cell offsets `dx,dy` | Duplicate a selection with independent IDs and an exposed boundary. |
 | `delete` | `ids` | Remove objects and expose surviving boundary indices. |
+
+Use `axis: "x"` for horizontal arrangement or `axis: "y"` for vertical arrangement.
+Alignment anchors are `start` (left or top), `center`, and `end` (right or bottom).
+Center alignment rounds half-cell positions toward the right or bottom and treats centers within half a cell as aligned.
+Distribution sorts objects by their leading edge, breaking ties by ID, and apportions whole-cell gaps that differ by at most one cell.
+Distribution requires enough room between the outer objects to fit the others without overlap.
+Both operations only change positions on the chosen axis.
 
 Omitting `sum` contracts every eligible internal index.
 Passing an empty `sum` keeps those indices as outputs.
@@ -139,11 +174,20 @@ If the canvas changed, undo those edits or capture them before seeking.
 | Operation | Arguments besides `op` | Effect |
 | --- | --- | --- |
 | `createSequence` | `label`, optional `id,frameLabel` | Start a named sequence from the current canvas. |
+| `renameSequence` | Sequence `id,label` | Rename the sequence and preserve its ID. |
+| `renameStep` | Sequence `id`, zero-based `step`, `label` | Rename a frame without changing its saved state. |
+| `duplicateSequence` | Sequence `id`, optional `newId,label` | Copy all frames and their current position to an independent sequence. |
 | `recordStep` | Sequence `id`, `operations`, optional `label` | Apply a batch to the last checkpoint and append the result. |
 | `appendStep` | Sequence `id`, optional `label` | Capture edits already made since the last checkpoint. |
+| `insertStep` | Sequence `id`, zero-based `step`, optional `label` | Capture the current canvas at any position from zero through the frame count. |
+| `moveStep` | Sequence `id`, zero-based `from,to` | Move a frame to its final index while keeping the current canvas and frame selected. |
+| `deleteStep` | Sequence `id`, zero-based `step` | Remove a frame. Deleting the current frame restores its successor, or its predecessor at the end. |
 | `seekSequence` | Sequence `id`, zero-based `step` | Restore the target frame from a saved current checkpoint, including another sequence's. |
 | `deleteSequence` | Sequence `id` | Remove its saved frames and keep the current canvas. |
 
+The sidebar can insert the current canvas before the first step, between steps or after the last step.
+Each sequence keeps at least one frame.
+Capture canvas edits before deleting the current frame.
 Start a new sequence on an earlier frame to branch.
 All sequence commands participate in the same undo history as canvas edits.
 
@@ -157,6 +201,8 @@ TTN creates a binary tree.
 Tucker uses a dense core and four factors.
 CP uses a core labeled δ to denote equality of the four factor indices.
 MERA illustrates **one binary layer** with two isometries and a disentangler.
-Circuit illustrates **two wires** with single- and two-wire gates.
+Circuit illustrates quantum teleportation with three qubits, two classical wires, and conditional corrections.
+The optional `columns` field saves the column count, including empty columns.
+For existing circuits without a count, the editor shows at least six columns and one beyond the last gate or title, up to 64.
 The objects describe symbolic connectivity for discussion and editing.
 The researcher's code supplies gate values and numerical decompositions.

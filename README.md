@@ -18,23 +18,45 @@ The editor works offline, including mathematical typesetting.
 
 Objects store position, width and height in whole cells.
 Set a node to 3 × 5 cells and drag it across the canvas. All four edges stay aligned.
-The toolbar grid control changes the cell size from its 32 px default.
+Open **Canvas** to change the grid size, tensor shape, or dimension visibility.
+Canvas settings take effect as you change them.
+Click the zoom percentage for a live slider with a 100% midpoint, or to fit the board or selection.
 Use the arrow keys for one-cell moves, Shift + arrows for five cells, and **F** to fit the drawing.
+Use **Shift+F** to fit the selected objects and **F2** to edit the selected object.
 Drag across empty canvas to select an area; hold Shift to add another area.
 Right-click a tensor, a selection or an index for its actions.
+The icons beside Select and Pan expose the same actions for the current selection.
+Select multiple objects to align them or distribute their spacing in whole grid cells.
+Double-click an object or press **F2** to edit it.
+Open **Geometry** in Properties for exact position and size fields.
+The sidebar overlays the canvas so opening it preserves your viewpoint.
 Inspector fields preview valid edits as you type and commit them automatically.
 The Undo button and Ctrl/Cmd+Z both step through the board's edit history.
 Ctrl/Cmd+A selects board objects on the canvas and text inside an editing field.
 Copy, cut, paste and duplicate work on a selection of tensors with their internal connections.
-**Sequences**, **Export SVG**, and **JSON** are directly available in the header.
+The sidebar toggle, **Export SVG**, and **JSON** are directly available in the header.
+Before opening JSON from the canvas, Axonquill saves the current board.
+Discarding later changes in the JSON editor returns to that saved canvas.
 SVG export preserves text source for Markdown and LaTeX.
 
 ## Draw indices on the canvas
 
 Select a tensor to reveal an insertion handle on each of its four edges.
 Click a handle for an open leg, or drag it onto another tensor to connect the two in one edit.
+If the selected edge already has an index, a click adds the new leg on a neighboring diagonal.
+Drop on an existing open tip to use that leg, or drop on the tensor to add a new axis.
 Click a dimension beside a wire to change it, including symbolic sizes such as `χ`.
-The ruler button hides dimension labels for an uncluttered view and restores them when needed.
+Click a wire to select it and see its connected axes in the inspector.
+Select or focus an index row to highlight its wire on the canvas.
+Edit the index label, dimension, or angle in the row, or use its Connect, Disconnect, and Delete controls.
+Drag a selected wire’s attachment handle to pin it in 15° steps.
+Drag farther out or hold Shift for 5° steps, or type an exact angle in the inspector.
+The reset icon returns a pinned anchor to Auto.
+Use **Cut bond** or Ctrl/Cmd+X to leave open legs, and **Delete index** or Delete to remove the selected wire and all its attached legs.
+Board edits save automatically, including agent changes, undo, and redo.
+**Show index dimensions** in the Canvas popover controls dimension labels.
+Open legs on a round tensor attach to its outline and end on a straight line along each side.
+The PEPS template uses horizontal and vertical lattice bonds and bottom-right physical legs.
 
 New ordinary tensors and MPS sites occupy two-by-two grid cells.
 In **Canvas settings**, choose **Square** or **Round** for ordinary tensors throughout a board.
@@ -43,33 +65,69 @@ Tensor symbols and leg count remain readable without color.
 The palette distinguishes sage state tensors, blue operators, jade isometries, plum unitaries, graphite COPY nodes and ochre spectra.
 Use **Insert → Tensor components** for a scalar, vector, matrix, order-3 tensor, identity wire, COPY node, isometry or unitary with ready-to-connect legs.
 
+## Draw a quantum circuit
+
+Search **Insert** for **Quantum teleportation example** to see a complete worked circuit or **Blank quantum circuit** to start with two qubit wires.
+Select a circuit and hover over a free qubit slot to place a gate.
+With the keyboard, Tab to the first free slot, use the arrow keys to find another, and press Enter to open the gate picker.
+Double-click a circuit, gate, column, or wire label to edit it in place, or focus it and press **F2**.
+Drag a gate to move it, or drag its target, control, classical condition, or measurement destination to reassign that endpoint.
+Use the plus controls below the wires and after the column headers to extend the circuit.
+Select a gate, wire, or column to use its toolbar actions or press Delete.
+Right-click a part for more actions, including gate settings.
+Use **Fit selection** in the Properties header to frame the selected object.
+The SVG export uses the same circuit drawing as the board.
+
 ## Write a scientific note
 
 Mix Markdown text and LaTeX in the same **Note**.
 Use `$…$` for inline math or put `$$` on separate lines around a displayed equation.
 Existing equation cards continue to render their original LaTeX source.
 
+## Record and revisit a sequence
+
+Open the right sidebar and choose **Sequences**.
+Use **New** to capture the starting canvas, or choose a saved sequence from the dropdown.
+Open the **⋯** menu beside the sequence picker to rename, duplicate, or delete the selected sequence.
+Rename the sequence in the picker row, or rename an individual step in its row.
+Select a step or use **Previous** and **Next** to preview saved snapshots without changing the board file.
+Choose **Restore step** to make the preview current in a single undoable edit.
+After editing the canvas, insert a snapshot before or after a step.
+Use a step's actions to rename, move, or delete it.
+If the canvas has uncaptured changes, use **Capture step** beside the playback controls or undo the edits to resume playback.
+When a board object is selected, switch between **Sequences** and **Properties** in the same sidebar.
+
 ## Use an existing project
 
-Open the research folder in VS Code and save boards anywhere inside it.
-Insert a code reference to jump to a workspace file and optional symbol.
-Import numeric columns from local CSV or JSON results to plot a snapshot with its source path.
+Open a board on its own or open the research folder in VS Code.
+Use **Axonquill: Open Board** in the Command Palette to open an existing `*.board.json` file.
+Use **Axonquill: Create Board from Example** to save an editable copy of the worked example.
+Pick a file when inserting a code reference or a plot, including when no folder is open.
+Code references open the file beside the board and can jump to a symbol or line.
+Plots import numeric columns from CSV or JSON and save a snapshot in the board.
+Use **Open source file** to inspect the plot data and **Refresh from file** to update the snapshot using the saved columns and current axis labels.
+Use **Choose source file…** on either object to replace or reauthorize its file.
+External file picks are remembered for that board in your VS Code profile.
+If you move or share the board, pick the external file again on the receiving board.
 The researcher or coding agent runs the experiment using the project's own commands.
 
 ## Work with an agent
 
-Open a board in a trusted workspace.
-For **native Claude Code**, run **Axonquill: Connect Claude Code** once from the Command Palette, then start a new Claude session in that research project and check `/mcp`.
-The command registers a private, project-local stdio server through the Claude CLI.
-Use Node.js 22+ and Claude Code on the same machine and operating-system account as the workspace extension host.
+Open a trusted workspace containing your research project.
+Axonquill automatically registers its private MCP server for native Claude Code.
+Start Claude in that project and check `/mcp`.
+Reconnect MCP or start a new Claude session if it was already running during setup.
+Run Claude Code on the same machine and operating-system account as the VS Code workspace extension host.
 For Remote SSH, that means running Claude on the remote host.
 If two VS Code windows have the same project open, close the duplicate so the agent can identify the correct editor.
-To disconnect, run `claude mcp remove --scope local axonquill` from the project.
+To disconnect, disable **Axonquill › Claude: Auto Connect**, then run `claude mcp remove --scope local axonquill` from the project.
 
 For **VS Code chat**, start Axonquill through **MCP: List Servers**.
-The server exposes `get_board`, `get_selection` and `apply_operations`.
+Use `get_board`, `get_selection`, or `get_sequences` to inspect the live board.
+Use `describe_operations` to discover the arguments for steps, indices, tensor transformations, and other board edits.
 Read the board first, then send its URI and revision with a batch of semantic operations.
 The editor rejects a stale revision or a changed active board.
+Other tools cover opening and creating boards, selection, copying, plot import and refresh, code navigation, SVG, save, and undo/redo.
 
 Try asking your agent: “Duplicate the selected tensors, move the copy six cells down, and contract its internal bonds. Keep the original diagram.”
 

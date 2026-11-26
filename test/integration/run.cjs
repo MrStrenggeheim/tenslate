@@ -13,6 +13,10 @@ async function main() {
     await runTests({
       extensionDevelopmentPath:path.resolve(__dirname,'../..'),
       extensionTestsPath:path.join(__dirname,'suite.cjs'),
+      extensionTestsEnv:{
+        CLAUDE_CONFIG_DIR:path.join(root,'claude'),
+        AXONQUILL_RUNTIME_DIR:path.join(root,'runtime'),
+      },
       vscodeExecutablePath:process.env.VSCODE_EXECUTABLE || undefined,
       launchArgs:[workspace,'--disable-gpu','--disable-workspace-trust','--skip-welcome','--skip-release-notes',
         '--user-data-dir=' + path.join(root,'profile'),'--extensions-dir=' + path.join(root,'extensions')],

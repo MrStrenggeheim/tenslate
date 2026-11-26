@@ -17,6 +17,8 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   page.on('pageerror', (error) => { errors.push(error.message); t.diagnostic(error.stack); });
   const media = path.join(__dirname, '../../media');
   let board = example, revision = 1;
+  let labelWhenJsonOpened;
+  const sourceActions = [];
   const pushState = () => page.evaluate((state) => window.postMessage(state, '*'),
     { type: 'state', board, revision, filename: 'contraction.board.json' });
   await page.exposeFunction('sendToHost', async (message) => {
@@ -25,6 +27,11 @@ test('object and bond menus respect selection, keyboard focus, revision and view
       board = apply(board, message.operations);
       revision++;
       await pushState();
+    }
+    if (message.type === 'editJson') labelWhenJsonOpened = board.nodes.find(node => node.id === 'basis').label;
+    if (message.type === 'openCode' || message.type === 'refreshPlot') {
+      sourceActions.push(message);
+      if (message.type === 'refreshPlot') await pushState();
     }
   });
   await page.setContent(await fs.readFile(path.join(media, 'editor.html'), 'utf8'));
@@ -46,6 +53,10 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   await expect(eq.locator('strong')).toHaveText('shared bond');
   await expect(eq.locator('.katex')).toHaveCount(2);
   const action = (name) => menu.getByRole('menuitem', { name, exact: true });
+  const toolbar = page.locator('#selectionTools');
+  const divider = page.locator('#selectionDivider');
+  const more = toolbar.getByRole('button', {name:'More selection actions'});
+  const menuOrder = () => menu.getByRole('menuitem').allTextContents();
   const cellPoint = ([x,y]) => page.locator('#world').evaluate((world, [x,y]) => {
     const p = new DOMPoint(x, y).matrixTransform(world.getScreenCTM());
     return {x:p.x, y:p.y};
@@ -65,18 +76,47 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   await page.locator('#out').click();
   await page.locator('#canvas').hover();
   await page.mouse.wheel(-24, 48);
+  const fixedControls = page.locator('#select, #hand, #undo');
+  const locations = () => fixedControls.evaluateAll(elements => elements.map(el => [el.offsetLeft, el.offsetTop]));
+  const fixedLocations = await locations();
+  await expect(toolbar).toBeHidden();
+  await expect(divider).toBeHidden();
   await dragArea([1, 3.5], [9.25, 5]);
   await expect(basis).toHaveAttribute('aria-pressed','true');
   await expect(amplitude).toHaveAttribute('aria-pressed','true');
+  const contract = toolbar.getByRole('button', {name:'Contract',exact:true});
+  await expect(contract).toBeVisible();
+  await expect(divider).toBeVisible();
+  const panBox = await page.locator('#hand').boundingBox();
+  const dividerBox = await divider.boundingBox();
+  const actionBox = await contract.boundingBox();
+  assert.ok(dividerBox.x >= panBox.x + panBox.width && dividerBox.x + dividerBox.width <= actionBox.x);
+  const actionsBox = await toolbar.boundingBox();
+  assert.ok(actionsBox.x - panBox.x - panBox.width <= 8);
+  await expect(contract).toHaveText('');
+  await expect(contract.locator('svg')).toHaveCount(1);
+  assert.deepEqual(await locations(), fixedLocations);
+  await more.press('ArrowDown');
+  await expect(action('Contract')).toBeVisible();
+  const multiOrder = await menuOrder();
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
   await dragArea([13, 8.25], [11.5, 8.75], true);
   await expect(eq).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('.object.selected')).toHaveCount(3);
+  await expect(contract).toHaveCount(0);
   await page.locator('#canvas').click({position:{x:6,y:8}});
   await expect(page.locator('.object.selected')).toHaveCount(0);
+  await expect(divider).toBeHidden();
   assert.equal(await page.locator('#canvas').evaluate((el) => getComputedStyle(el).outlineStyle), 'none');
   await basis.click();
   const label = page.getByRole('textbox', {name:'Label',exact:true});
+  await page.keyboard.press('F2');
+  await expect(label).toBeFocused();
   const width = page.getByRole('spinbutton', {name:'Width (cells)'});
+  await expect(width).toBeHidden();
+  await page.getByText('Geometry',{exact:true}).press('Space');
+  await expect(width).toBeVisible();
   const basisData = () => board.nodes.find((n) => n.id === 'basis');
   await label.fill('A private draft');
   await expect(basis.locator('.node-label')).toHaveText('A private draft');
@@ -103,12 +143,16 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   await expect(action('Edit properties')).toBeFocused();
   await expect(action('Add index')).toBeVisible();
   await expect(action('Split')).toBeVisible();
+  const singleOrder = await menuOrder();
   await page.keyboard.press('End');
   await expect(action('Delete')).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(action('Edit properties')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(basis).toBeFocused();
+  await more.click();
+  assert.deepEqual(await menuOrder(), singleOrder);
+  await page.keyboard.press('Escape');
 
   await amplitude.click({ modifiers: ['Shift'] });
   assert.equal(await amplitude.evaluate((n) => getComputedStyle(n).outlineStyle), 'none');
@@ -117,6 +161,7 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   await basis.click({ button: 'right' });
   await expect(menu).toHaveAccessibleName('2 selected objects');
   await expect(action('Contract')).toBeVisible();
+  assert.deepEqual(await menuOrder(), multiOrder);
   await page.keyboard.press('Escape');
   await eq.click({ button: 'right' });
   await expect(action('Contract')).toHaveCount(0);
@@ -135,9 +180,31 @@ test('object and bond menus respect selection, keyboard focus, revision and view
     const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
     return {x:p.x,y:p.y};
   });
-  await page.mouse.click(midpoint.x, midpoint.y, { button: 'right' });
-  await action('Disconnect bond').click();
+  await page.mouse.click(midpoint.x, midpoint.y);
+  const wire = page.locator('[data-wire="bond"]');
+  await expect(wire).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('heading',{name:'Bond',exact:true})).toBeVisible();
+  await page.keyboard.press('Shift+F10');
+  await expect(action('Cut bond')).toBeVisible();
+  const bondOrder = await menuOrder();
+  await page.keyboard.press('Escape');
+  await more.click();
+  assert.deepEqual(await menuOrder(), bondOrder);
+  await page.keyboard.press('Escape');
+  const cut = page.getByRole('button', {name:'Cut bond',exact:true});
+  const cutBounds = await cut.boundingBox();
+  const dimensionBounds = await page.locator('[data-dimension="bond"]').boundingBox();
+  assert.ok(cutBounds.width >= 24 && cutBounds.height >= 24);
+  assert.ok(Math.abs(cutBounds.x - (dimensionBounds.x + dimensionBounds.width)) <= 8);
+  await cut.press('Enter');
   await expect.poll(() => board.output.length).toBe(4);
+  await expect(cut).toBeHidden();
+  await expect(wire).toHaveAttribute('aria-pressed','true');
+  await expect(wire).toBeFocused();
+  await wire.focus();
+  await page.keyboard.press('Delete');
+  await expect(wire).toHaveCount(0);
+  assert.ok(board.nodes.every(node => !node.axes?.some(axis => axis.index === 'bond')));
   await basis.click({ button: 'right' });
   revision++;
   await pushState();
@@ -145,6 +212,12 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   await page.locator('#canvas').click({ button: 'right', position: { x: 12, y: 12 } });
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
+
+  await basis.click();
+  const finalLabel = page.getByRole('textbox', {name:'Label',exact:true});
+  await finalLabel.fill('Saved before opening JSON');
+  await page.locator('#source').click();
+  await expect.poll(() => labelWhenJsonOpened).toBe('Saved before opening JSON');
 
   for (const width of [680, 320]) {
     await page.setViewportSize({ width, height: 520 });
@@ -154,6 +227,55 @@ test('object and bond menus respect selection, keyboard focus, revision and view
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
     assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 520);
     await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, await page.evaluate(() =>
+      [...document.querySelectorAll('*')].filter(el => el.getBoundingClientRect().right > innerWidth)
+        .map(el => el.id || el.tagName).slice(0, 12).join(', ')));
   }
+
+  await page.setViewportSize({width:1120,height:720});
+  board = apply(board, [
+    {op:'update',id:'metrics',changes:{xColumn:'step',yColumn:'residual'}},
+    {op:'add',id:'source-code',kind:'code',path:'src/model.js',symbol:'predict',x:15,y:12},
+    {op:'add',id:'snapshot',kind:'plot',points:[[0,1]],x:2,y:14},
+    {op:'add',id:'legacy-equation',kind:'equation',text:'x^2',x:2,y:20},
+  ]);
+  revision++;
+  await pushState();
+  await page.locator('#fit').click();
+  const inspector = page.getByRole('complementary', {name:'Selection properties'});
+  for (const [id, field] of [['basis','Label'], ['expansion','Markdown and LaTeX'],
+    ['legacy-equation','LaTeX'], ['source-code','Label'], ['metrics','Label'], ['snapshot','Label']]) {
+    const node = page.locator('[data-node="' + id + '"]');
+    const primaryField = inspector.getByRole('textbox',{name:field,exact:true});
+    await node.dblclick();
+    await expect(primaryField).toBeFocused();
+    await node.press('F2');
+    await expect(primaryField).toBeFocused();
+  }
+  await expect(toolbar.getByRole('button',{name:'Refresh from file'})).toHaveCount(0);
+  await page.locator('[data-node="metrics"]').click();
+  await expect(inspector.getByText('examples/metrics.csv')).toBeVisible();
+  await expect(inspector.getByText('Columns: step → residual')).toBeVisible();
+  await expect(inspector.getByRole('button',{name:'Refresh from file'})).toHaveCount(0);
+  await toolbar.getByRole('button',{name:'Refresh from file'}).press('Enter');
+  await expect.poll(() => sourceActions[0]).toEqual({type:'refreshPlot',id:'metrics',revision});
+  await page.locator('[data-node="source-code"]').click();
+  await expect(inspector.getByRole('textbox',{name:'Workspace path'})).toHaveValue('src/model.js');
+  await expect(inspector.getByRole('textbox',{name:'Symbol'})).toHaveValue('predict');
+  await toolbar.getByRole('button',{name:'Open code'}).click();
+  await expect.poll(() => sourceActions[1]).toEqual({type:'openCode',id:'source-code'});
+
+  board = apply(board, [{op:'createSequence',id:'example-sequence',label:'Example sequence'}]);
+  revision++;
+  await pushState();
+  await page.locator('#showSequences').click();
+  const sequences = page.getByRole('complementary', {name:'Operation sequences'});
+  await expect(sequences).toBeVisible();
+  await basis.press('Enter');
+  await amplitude.press('Shift+Enter');
+  await expect(page.locator('.object.selected')).toHaveCount(2);
+  await expect(sequences).toBeVisible();
+  await expect(contract).toBeVisible();
+  await expect(page.locator('#stage').getByRole('button',{name:'Contract',exact:true})).toHaveCount(0);
   assert.deepEqual(errors, []);
 });

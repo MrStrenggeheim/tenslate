@@ -1,8 +1,9 @@
 'use strict';
 
 const {appearance} = require('./media/notation');
+const {renderCircuit} = require('./media/circuit');
 const {validate} = require('./model');
-const {ports,outline,routeIndex,dimensionText} = require('./media/geometry');
+const {ports,outline,routeIndex,centerAttachments,dimensionText} = require('./media/geometry');
 
 const xml = value => String(value).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"']/g, ch =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'})[ch]);
@@ -10,18 +11,25 @@ const position = p => p.x + ' ' + p.y;
 const path = d => '<path d="' + d + '"/>';
 const dot = (p,r) => '<circle cx="'+p.x+'" cy="'+p.y+'" r="'+r+'" fill="#216b67"/>';
 
-function wires(board,groups) {
+function wires(board,groups,include) {
   const result=[];
   const outputs=new Set(board.output);
+  const centered=centerAttachments(board.indices,groups,outputs,board.grid);
   for (const index of board.indices) {
     const ends=groups.get(index.id);
     if (!ends?.length) continue;
-    const {paths,junction,openEnd,label}=routeIndex(ends,board.grid,outputs.has(index.id));
+    const {paths,junction,openEnd,label,extent}=routeIndex(ends,board.grid,outputs.has(index.id),centered.has(index.id) ? 'center' : undefined);
     let d=paths.map(path).join('');
     if (junction) d+=dot(junction,3.5);
     if (openEnd) d+=dot(openEnd,2.8);
-    d+='<text x="'+label.x+'" y="'+label.y+'" text-anchor="'+label.anchor+'" font-family="system-ui,sans-serif" font-size="11" fill="#285755" stroke="none">'+
-      xml(dimensionText(index.id,index.dim,openEnd))+'</text>';
+    const text = dimensionText(index.id,index.dim,openEnd,index.label);
+    const fontSize = 11;
+    // Allow one em per character so export does not depend on installed fonts.
+    const labelWidth = Array.from(text).length * fontSize;
+    const labelLeft = label.x - (label.anchor === 'middle' ? labelWidth / 2 : 0);
+    include(Math.min(extent.left,labelLeft), Math.min(extent.top,label.y - fontSize),
+      Math.max(extent.right,labelLeft + labelWidth), Math.max(extent.bottom,label.y + fontSize / 4));
+    d+='<text x="'+label.x+'" y="'+label.y+'" text-anchor="'+label.anchor+'" font-family="system-ui,sans-serif" font-size="'+fontSize+'" fill="#285755" stroke="none">'+xml(text)+'</text>';
     result.push('<g><title>'+xml(index.id+' · dimension '+index.dim)+'</title>'+d+'</g>');
   }
   return result.join('');
@@ -84,10 +92,18 @@ function exportSvg(board,title='Scientific board') {
   const g=board.grid,shapes=new Map(board.notations.map(n=>[n.id,n]));
   const groups=new Map(), nodes=[];
   let xmin=Infinity,ymin=Infinity,xmax=-Infinity,ymax=-Infinity;
+  function include(left, top, right, bottom) {
+    xmin=Math.min(xmin,left);ymin=Math.min(ymin,top);xmax=Math.max(xmax,right);ymax=Math.max(ymax,bottom);
+  }
   for (const n of board.nodes) {
+    const x=n.x*g,y=n.y*g,w=n.w*g,h=n.h*g;
+    include(x,y,x+w,y+h);
+    if (n.kind === 'circuit') {
+      nodes.push(`<g transform="translate(${x} ${y})">${renderCircuit(n,g)}</g>`);
+      continue;
+    }
     const style=appearance(n,shapes.get(n.kind),board.tensorShape);
-    const shape=style.shape,x=n.x*g,y=n.y*g,w=n.w*g,h=n.h*g;
-    xmin=Math.min(xmin,x);ymin=Math.min(ymin,y);xmax=Math.max(xmax,x+w);ymax=Math.max(ymax,y+h);
+    const shape=style.shape;
     for (const p of ports(n,shape,g)) {
       if(!groups.has(p.a.index)) groups.set(p.a.index,[]);
       groups.get(p.a.index).push(p);
@@ -97,8 +113,9 @@ function exportSvg(board,title='Scientific board') {
       shapeBody(shape,x,y,w,h)+'</g>'+content(n,x,y,w,h)+'</g>');
   }
   if (!board.nodes.length) {xmin=0;ymin=0;xmax=g*4;ymax=g*3;}
+  const wireMarkup = wires(board,groups,include);
   const pad=g*1.5,width=xmax-xmin+pad*2,height=ymax-ymin+pad*2;
-  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" width="${width}" height="${height}" viewBox="${xmin-pad} ${ymin-pad} ${width} ${height}"><title>${xml(title)}</title><g fill="none" stroke="#285755" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${wires(board,groups)}</g><g font-family="system-ui, sans-serif" fill="#153e3e">${nodes.join('')}</g></svg>\n`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" role="img" width="${width}" height="${height}" viewBox="${xmin-pad} ${ymin-pad} ${width} ${height}"><title>${xml(title)}</title><g fill="none" stroke="#285755" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">${wireMarkup}</g><g font-family="system-ui, sans-serif" fill="#153e3e">${nodes.join('')}</g></svg>\n`;
 }
 
 module.exports={exportSvg};

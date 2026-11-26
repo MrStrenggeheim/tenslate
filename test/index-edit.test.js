@@ -36,3 +36,18 @@ test('an inline edit updates the shared index and export; stale edits preserve t
   assert.throws(()=>apply(next,[change]),/dimension changed/);
   assert.throws(()=>apply(board,[{...change,dim:0}]),/positive integer/);
 });
+
+test('dropping on a tensor edge creates a new bond unless an open tip was picked', () => {
+  const board = apply(base(),[leg('B','left',8)]);
+  const existing = board.nodes[1].axes[0];
+  const op = {...join,reuseOpen:false,attachment:'center'};
+  const added = apply(board,[op]);
+  assert.deepEqual(added.output,[existing.index]);
+  assert.equal(added.indices.find(index => index.id !== existing.index).attachment,'center');
+  assert.equal(added.nodes[1].axes.length,2);
+
+  const connected = apply(board,[{...op,to:{...op.to,axis:existing.id}}]);
+  assert.deepEqual(connected.output,[]);
+  assert.deepEqual(connected.nodes[1].axes,[existing]);
+  assert.equal(connected.indices[0].dim,8);
+});

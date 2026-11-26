@@ -14,11 +14,12 @@ const {StdioClientTransport} = require('@modelcontextprotocol/sdk/client/stdio.j
 const exec = promisify(execFile);
 const project = path.resolve(__dirname, '../..');
 
-async function boardFrame(page) {
+async function boardFrame(page, filename) {
   const end = Date.now() + 30000;
   while (Date.now() < end) {
     for (const frame of page.frames()) {
-      if (await frame.locator('#world [data-node]').count()) return frame;
+      if (await frame.locator('#world [data-node]').count() &&
+          (!filename || await frame.locator('#filename').textContent() === filename)) return frame;
     }
     await delay(100);
   }
@@ -97,10 +98,11 @@ async function main() {
     const cli = {cwd:workspace, env:claudeEnv, timeout:30000};
     await client.connect(new StdioClientTransport({command:process.execPath,args,cwd:workspace,env:childEnv}));
     const tools = await client.listTools();
-    assert.deepEqual(tools.tools.map(tool => tool.name).sort(), ['apply_operations','get_board','get_selection']);
+    const names=tools.tools.map(tool=>tool.name).sort();
+    for(const required of ['apply_operations','get_board','get_selection','describe_operations','export_svg','set_selection','get_sequences','create_board','open_board']) assert.ok(names.includes(required));
     const call = (name, args={}) => client.callTool({name,arguments:args});
-    const read = async name => {
-      const result = await call(name);
+    const read = async (name,args={}) => {
+      const result = await call(name,args);
       assert.ok(!result.isError, result.content[0].text);
       return JSON.parse(result.content[0].text);
     };
@@ -123,7 +125,7 @@ async function main() {
       await delay(100);
     }
     assert.match(health,/Status:.*Connected/i);
-    assert.deepEqual(await nativeTools(cli), ['apply_operations','get_board','get_selection']);
+    assert.deepEqual(await nativeTools(cli), names);
     await frame.locator('[data-node="basis"]').click();
     const board = await read('get_board');
     assert.equal(board.board.grid,32);
@@ -195,9 +197,12 @@ async function main() {
     }
     const chooseRound = async () => {
       await frame.getByRole('button',{name:'Canvas settings'}).click();
-      await frame.getByRole('combobox',{name:'Ordinary tensor shape'}).selectOption('round');
-      await frame.getByRole('button',{name:'Apply settings'}).click();
+      const settings = frame.getByRole('dialog',{name:'Canvas settings'});
+      const shape = settings.getByRole('combobox',{name:'Ordinary tensor shape'});
+      await shape.selectOption('round');
       await expect(frame.locator('[data-node] ellipse.body')).toHaveCount(6);
+      await expect(settings).toBeVisible();
+      await shape.press('Escape');
     };
     await chooseRound();
     await frame.locator('#undo').click();
@@ -217,9 +222,10 @@ async function main() {
       assert.ok(roundSvg.includes('d="'+d+'"'));
     }
     await frame.getByRole('button',{name:'Canvas settings'}).click();
-    await frame.getByRole('combobox',{name:'Ordinary tensor shape'}).selectOption('square');
-    await frame.getByRole('button',{name:'Apply settings'}).click();
+    const shape = frame.getByRole('combobox',{name:'Ordinary tensor shape'});
+    await shape.selectOption('square');
     await expect(frame.locator('[data-node] rect.body')).toHaveCount(6);
+    await shape.press('Escape');
     if (process.env.AXONQUILL_SCREENSHOT) {
       const firstNode = frame.locator('[data-node="'+ring.nodes[0].id+'"]');
       await firstNode.click();
@@ -234,7 +240,100 @@ async function main() {
       }
       await page.screenshot({path:process.env.AXONQUILL_SCREENSHOT});
     }
-    console.log('Native Claude discovered all three tools. Live MCP edits, stale revision rejection, native save/undo, and structural and text clipboard shortcuts passed. All 12 rendered ring paths match the SVG export.');
+    const current = async () => {
+      const state=await read('get_board');
+      return {uri:state.uri,expectedRevision:state.revision};
+    };
+    for(const op of ['insertStep','moveStep','deleteStep']) {
+      const schema=await read('describe_operations',{name:op});
+      assert.equal(schema.properties.op.const,op);
+    }
+    const wire=ring.indices[0].id;
+    await read('set_selection',{...await current(),index:wire});
+    await expect.poll(async()=> (await read('get_selection')).index?.id).toBe(wire);
+    const beforeView=await read('get_view');
+    assert.ok(beforeView.view.zoom>0);
+    const modifiedView=await read('set_view',{...await current(),zoom:0.8,center:{x:3,y:4},dimensionsVisible:false});
+    assert.equal(modifiedView.view.dimensionsVisible,false);
+    assert.equal(modifiedView.view.zoom,0.8);
+    const svg=await read('export_svg');
+    assert.ok(svg.svg.startsWith('<svg'));
+    const piece=await read('copy_selection',{ids:[ring.nodes[0].id]});
+    assert.equal(piece.fragment.nodes.length,1);
+    await fs.mkdir(path.join(workspace,'boards'));
+    const scratchBoard='boards/sequence test.board.json';
+    const created=await read('create_board',{path:scratchBoard});
+    assert.equal(created.board.nodes.length,0);
+    assert.equal((await call('create_board',{path:scratchBoard})).isError,true);
+    assert.equal((await call('create_board',{path:'../outside.board.json'})).isError,true);
+    await read('apply_operations',{...await current(),operations:[
+      {op:'createSequence',id:'walk',label:'Walkthrough'},
+      {op:'recordStep',id:'walk',label:'Add tensor',operations:[{op:'add',kind:'tensor',label:'A'}]},
+      {op:'insertStep',id:'walk',step:1,label:'Inserted'},
+      {op:'moveStep',id:'walk',from:1,to:0},
+      {op:'deleteStep',id:'walk',step:1}
+    ]});
+    const seq=(await read('get_sequences')).sequences[0];
+    assert.deepEqual(seq.frames.map(f=>f.label),['Inserted','Add tensor']);
+    assert.deepEqual((await read('get_board')).board.sequences[0].frames.map(f=>f.label),['Inserted','Add tensor']);
+    const seek = async step => read('apply_operations',{...await current(),operations:[{op:'seekSequence',id:'walk',step}]});
+    await seek(1);
+    await read('apply_operations',{...await current(),operations:[
+      {op:'recordStep',id:'walk',label:'Larger grid',operations:[{op:'grid',size:64}]}
+    ]});
+    const persistedSeek = await seek(1);
+    assert.equal(persistedSeek.saved,true);
+    assert.equal(persistedSeek.board.grid,24);
+    assert.equal(persistedSeek.board.sequences[0].position,1);
+    const sequenceFile = path.join(workspace,scratchBoard);
+    assert.equal(JSON.parse(await fs.readFile(sequenceFile,'utf8')).grid,24);
+    await read('undo',await current());
+    await expect.poll(async () => JSON.parse(await fs.readFile(sequenceFile,'utf8')).grid).toBe(64);
+    const sequenceFrame = await boardFrame(page,path.basename(scratchBoard));
+    const beforePreview = await fs.readFile(sequenceFile,'utf8');
+    const beforePreviewRevision = (await read('get_board')).revision;
+    await sequenceFrame.locator('#stepList .step-name').filter({hasText:'2. Add tensor'}).click();
+    await expect(sequenceFrame.locator('#sequencePreviewActions')).toBeVisible();
+    await expect(sequenceFrame.locator('#gridValue')).toHaveText('24 px');
+    assert.equal(await fs.readFile(sequenceFile,'utf8'),beforePreview);
+    assert.equal((await read('get_board')).revision,beforePreviewRevision);
+    await sequenceFrame.locator('#restoreStep').click();
+    await expect(sequenceFrame.locator('#sequencePreviewActions')).toBeHidden();
+    await expect.poll(async () => JSON.parse(await fs.readFile(sequenceFile,'utf8')).grid).toBe(24);
+    await sequenceFrame.locator('#undo').click();
+    await expect.poll(async () => fs.readFile(sequenceFile,'utf8')).toBe(beforePreview);
+    await read('apply_operations',{...await current(),operations:[{op:'grid',size:80}]});
+    await expect(sequenceFrame.locator('#captureStep')).toBeVisible();
+    await expect(sequenceFrame.locator('#sequenceNavigation')).toBeHidden();
+    const dirtyBytes = await fs.readFile(sequenceFile,'utf8');
+    const blockedSeek = await call('apply_operations',{...await current(),operations:[{op:'seekSequence',id:'walk',step:1}]});
+    assert.equal(blockedSeek.isError,true);
+    assert.match(blockedSeek.content[0].text,/last checkpoint/);
+    assert.equal(await fs.readFile(sequenceFile,'utf8'),dirtyBytes);
+    await fs.writeFile(path.join(workspace,'metrics.csv'),'step,loss\n1,2.5\n2,0.7\n');
+    const imported=await read('import_plot',{...await current(),path:'metrics.csv',xColumn:'step',yColumn:'loss'});
+    assert.deepEqual(imported.board.nodes.at(-1).points,[[1,2.5],[2,0.7]]);
+    await read('undo',await current());
+    await expect.poll(async()=>(await read('get_board')).board.nodes.some(n=>n.kind==='plot')).toBe(false);
+    await read('redo',await current());
+    await expect.poll(async()=>(await read('get_board')).board.nodes.some(n=>n.kind==='plot')).toBe(true);
+    const plot = imported.board.nodes.at(-1);
+    await read('apply_operations',{...await current(),
+      operations:[{op:'update',id:plot.id,changes:{yLabel:'Residual error'}}]});
+    await fs.writeFile(path.join(workspace,'metrics.csv'),'step,loss\n1,9\n2,5\n');
+    const refreshed = await read('refresh_plot',{...await current(),id:plot.id});
+    assert.equal(refreshed.saved,true);
+    assert.equal(refreshed.board.nodes.at(-1).yLabel,'Residual error');
+    assert.deepEqual(refreshed.board.nodes.at(-1).points,[[1,9],[2,5]]);
+    await fs.mkdir(path.join(workspace,'src'));
+    await fs.writeFile(path.join(workspace,'src','contraction.js'),'export function contract(left, right) { return left * right; }\n');
+    await read('apply_operations',{...await current(),operations:[
+      {op:'add',id:'source',kind:'code',path:'src/contraction.js',label:'Contraction implementation',symbol:'contract',line:1}
+    ]});
+    await read('save_board',await current());
+    await read('open_code_reference',{...await current(),id:'source'});
+    assert.equal((await read('open_board',{path:'sample.board.json'})).board.nodes.length,6);
+    console.log('Native Claude discovered all board tools. Live MCP checks passed for typed sequence editing, wire selection, viewport, undo/redo, copy, SVG, plot import and create/open/save. Keyboard and desktop render checks passed.');
   } finally {
     await app?.close();
     await client.close();

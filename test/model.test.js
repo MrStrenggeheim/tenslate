@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {createBoard, validate, apply, TEMPLATES} = require('../model');
+const {ports, routeIndex} = require('../media/geometry');
+const {exportSvg} = require('../export-svg');
 
 test('all templates survive JSON save and reopen, aligned on all four edges', () => {
   for (const name of TEMPLATES) {
@@ -11,6 +13,33 @@ test('all templates survive JSON save and reopen, aligned on all four edges', ()
       for (const edge of [node.x,node.y,node.x+node.w,node.y+node.h]) assert.ok(Number.isInteger(edge));
     }
     if (name !== 'empty') assert.ok(board.nodes.length>0);
+  }
+});
+
+test('PEPS templates keep lattice bonds straight and physical legs diagonal in both shapes', () => {
+  const board = createBoard('peps');
+  assert.equal(board.output.length, 9);
+  assert.equal(board.indices.length - board.output.length, 12);
+  for (const [shape,form] of [['square','rect'],['round','ellipse']]) {
+    const markup = exportSvg({...board,tensorShape:shape});
+    const endpoints = board.nodes.flatMap(node => ports(node,form,board.grid));
+    for (const {id} of board.indices) {
+      const ends = endpoints.filter(port => port.a.index === id);
+      const physical = board.output.includes(id);
+      const {paths,openEnd} = routeIndex(ends,board.grid,physical);
+      const [a,b] = ends;
+      if (physical) {
+        assert.equal(ends.length,1);
+        assert.equal(a.side,'bottom-right');
+        assert.ok(openEnd.x > a.x && openEnd.y > a.y);
+        assert.ok(Math.abs(openEnd.x - a.x - (openEnd.y - a.y)) < 1e-9);
+      } else {
+        assert.equal(ends.length,2);
+        assert.ok(a.x === b.x || a.y === b.y);
+        assert.deepEqual(paths,[`M${a.x} ${a.y}L${b.x} ${b.y}`]);
+      }
+      assert.ok(markup.includes(`d="${paths[0]}"`));
+    }
   }
 });
 
