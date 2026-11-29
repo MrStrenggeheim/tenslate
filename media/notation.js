@@ -28,6 +28,14 @@ function appearance(node, definition, tensorShape) {
   const round = tensorShape === 'round' && Array.isArray(node.axes) && (role === 'state' || role === 'tensor');
   return {role, ...roles[role], shape:definition || node.shape || (round ? 'ellipse' : roles[role].shape)};
 }
-const notation = {roles, primitives, appearance};
+function notationUsage(board, id) {
+  const instances = state => state.nodes.filter(node => node.kind === id).length;
+  let savedInstances = 0;
+  for (const sequence of board.sequences || []) {
+    for (const frame of sequence.frames) savedInstances += instances(frame.state);
+  }
+  return {liveInstances:instances(board), savedInstances};
+}
+const notation = {roles, primitives, appearance, notationUsage};
 if (typeof module !== 'undefined' && module.exports) module.exports = notation;
 else window.AxonquillNotation = notation;

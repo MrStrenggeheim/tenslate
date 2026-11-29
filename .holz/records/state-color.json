@@ -1,0 +1,13 @@
+{
+  "id": "state-color",
+  "type": "rule",
+  "title": "Make each status readable without hue",
+  "body": "Give users a second visible cue when color conveys a distinction.",
+  "scope": "Web states, instructions and data series distinguished by color.",
+  "method": "Inspect the view in grayscale and identify each status or series.",
+  "severity": "error",
+  "source": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#use-of-color",
+  "do": "Put a status word beside each colored order marker.",
+  "dont": "Use a red dot and a green dot as the only way to distinguish orders.",
+  "limit": "Decorative color can vary freely when it carries no information."
+}

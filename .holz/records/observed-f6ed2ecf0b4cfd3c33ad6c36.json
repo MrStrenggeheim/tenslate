@@ -1,0 +1,12 @@
+{
+  "id": "observed-f6ed2ecf0b4cfd3c33ad6c36",
+  "type": "component",
+  "title": "alert",
+  "role": "alert",
+  "status": "observed",
+  "file": "media/editor.html",
+  "files": [
+    "media/editor.html"
+  ],
+  "usagesAtDiscovery": 1
+}

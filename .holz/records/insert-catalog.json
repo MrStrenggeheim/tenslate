@@ -1,0 +1,15 @@
+{
+  "id": "insert-catalog",
+  "type": "component",
+  "title": "Insert catalog",
+  "role": "Insert",
+  "file": "media/editor.js",
+  "selector": "#popup",
+  "status": "implemented",
+  "body": "Shared picker for the Insert button, I shortcut and empty-canvas context menu.",
+  "links": [
+    "insert-by-intent",
+    "insert-compact",
+    "insert-journey"
+  ]
+}

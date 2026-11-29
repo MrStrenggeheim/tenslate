@@ -1,0 +1,13 @@
+{
+  "id": "aimed-movement",
+  "type": "rule",
+  "title": "Shorten repeated aiming movements",
+  "body": "For a repeated pointer sequence, try enlarging the next target along the approach direction or moving it closer.",
+  "scope": "Frequent, aimed selections with a predictable starting position.",
+  "method": "Compare task time and wrong-target selections on the intended device with the same starting position.",
+  "severity": "warning",
+  "source": "https://doi.org/10.1037/h0055392",
+  "do": "Place an often-used next-image control near the viewer’s other navigation controls.",
+  "dont": "Derive a universal icon size from the laboratory study.",
+  "limit": "Fitts studied rapid, practiced physical movements. His results supply a hypothesis about pointing rather than a pixel threshold or a prediction of search time."
+}

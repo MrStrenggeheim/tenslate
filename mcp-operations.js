@@ -102,7 +102,11 @@ const canvas = [
   op('fuse','Fuse selected open axes on one tensor into a product dimension.',{id,axes:ids.min(2)}),
   op('unfuse','Restore a fused axis and its saved factors.',{id,axis:id}),
   op('permute','Reorder all tensor axes by ID.',{id,axes:ids}),
-  op('defineNotation','Register a board-local tensor kind. Polygon points are normalized convex vertices.',{notation})
+  op('defineNotation','Register a board-local tensor kind. Polygon points are normalized convex vertices.',{notation}),
+  op('updateNotation','Edit a board-local block. Live instances using its old label follow a rename.',{
+    id,changes:z.strictObject({label:text.optional(),shape:z.enum(['rect','ellipse','diamond','triangle']).optional(),
+      role:notation.shape.role})}),
+  op('deleteNotation','Remove a board-local block with no instances on the canvas or in saved steps.',{id})
 ];
 const sequence = [
   op('renameSequence','Rename a sequence while preserving its ID, canvas and frames.',{id,label:z.string().trim().min(1)}),

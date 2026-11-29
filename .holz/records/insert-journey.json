@@ -1,0 +1,21 @@
+{
+  "id": "insert-journey",
+  "type": "scenario",
+  "title": "Insert components and manage their definitions",
+  "body": "Exercise compact browsing, keyboard search, contextual placement, and custom-block management.",
+  "command": [
+    "npm",
+    "run",
+    "test:catalog"
+  ],
+  "files": [
+    "media/editor.js",
+    "media/editor.css",
+    "media/notation.js",
+    "model.js",
+    "mcp-operations.js"
+  ],
+  "links": [
+    "insert-catalog"
+  ]
+}

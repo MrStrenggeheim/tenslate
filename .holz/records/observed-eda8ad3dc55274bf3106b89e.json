@@ -1,0 +1,12 @@
+{
+  "id": "observed-eda8ad3dc55274bf3106b89e",
+  "type": "component",
+  "title": "dialog",
+  "role": "dialog",
+  "status": "observed",
+  "file": "media/editor.html",
+  "files": [
+    "media/editor.html"
+  ],
+  "usagesAtDiscovery": 2
+}

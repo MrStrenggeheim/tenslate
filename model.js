@@ -2,7 +2,7 @@
 
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { primitives } = require('./media/notation');
+const { primitives, roles, notationUsage } = require('./media/notation');
 const { portDirections, portSlots, arrangement } = require('./media/geometry');
 const { CIRCUIT_FIELDS, validateCircuit, circuitChanges, teleportation } = require('./circuit-model');
 const TEMPLATES = ['empty', 'mps', 'mpo', 'peps', 'ring', 'ttn', 'tucker', 'cp', 'mera', 'circuit'];
@@ -162,7 +162,8 @@ function addNode(board, spec) {
   const sizes = Object.hasOwn(SIZES, kind) ? SIZES[kind] : SIZES.tensor;
   const ordinal = board.nodes.filter(n => n.kind === kind).length + 1;
   const fallback = {tensor: 'T' + ordinal, note: 'Note', equation: 'Equation', code: 'Code reference', plot: 'Plot', circuit: 'Quantum circuit'};
-  const node = { id: spec.id ?? identities('n'), kind, label: spec.label ?? (Object.hasOwn(fallback, kind) ? fallback[kind] : kind),
+  const defaultLabel = Object.hasOwn(fallback, kind) ? fallback[kind] : board.notations.find(item => item.id === kind)?.label;
+  const node = { id: spec.id ?? identities('n'), kind, label: spec.label ?? defaultLabel ?? kind,
     x: spec.x ?? 2, y: spec.y ?? 2, w: spec.w ?? sizes[0], h: spec.h ?? sizes[1] };
   if (kind === 'tensor' || !Object.hasOwn(SIZES, kind)) node.axes = spec.axes ? structuredClone(spec.axes) : [];
   if (kind === 'note' || kind === 'equation') node.text = spec.text ?? '';
@@ -718,6 +719,29 @@ function run(board, op) {
       node.axes = op.axes.map(id=>find(node.axes,id,'axis')); break;
     }
     case 'defineNotation': board.notations.push(structuredClone(op.notation)); break;
+    case 'updateNotation': {
+      const definition = find(board.notations,op.id,'custom block');
+      const {changes} = op;
+      assert(record(changes) && Object.keys(changes).every(key => ['label','shape','role'].includes(key)),
+        'Custom block updates accept a label, shape or role.');
+      if (Object.hasOwn(changes,'shape')) assert(['rect','ellipse','diamond','triangle'].includes(changes.shape),'Choose a supported custom block shape.');
+      if (Object.hasOwn(changes,'role')) assert(Object.hasOwn(roles,changes.role),'Choose a supported custom block role.');
+      if (Object.hasOwn(changes,'label')) {
+        assert(typeof changes.label === 'string','A custom block label must be text.');
+        for (const node of board.nodes) {
+          if (node.kind === definition.id && node.label === definition.label) node.label = changes.label;
+        }
+      }
+      Object.assign(definition,changes);
+      break;
+    }
+    case 'deleteNotation': {
+      const definition = find(board.notations,op.id,'custom block');
+      const {liveInstances,savedInstances} = notationUsage(board,definition.id);
+      assert(!liveInstances && !savedInstances,'Remove instances of this custom block from the canvas and saved steps before deleting it.');
+      board.notations.splice(board.notations.indexOf(definition),1);
+      break;
+    }
     case 'createSequence': {
       const entry = {id:op.id ?? identities('s'), label:op.label, position:0,
         frames:[{label:op.frameLabel ?? 'Start',state:structuredClone(canvasState(board))}]};

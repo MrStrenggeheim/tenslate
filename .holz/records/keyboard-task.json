@@ -1,0 +1,13 @@
+{
+  "id": "keyboard-task",
+  "type": "rule",
+  "title": "Complete the task from the keyboard",
+  "body": "Give keyboard users a path to every function whose result depends only on its endpoints.",
+  "scope": "Web functionality subject to SC 2.1.1.",
+  "method": "Complete the task with the pointer set aside, including selection, activation and cancellation.",
+  "severity": "error",
+  "source": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#keyboard",
+  "do": "Provide an item menu that can move a card between lists.",
+  "dont": "Make dragging the sole way to reorder a queue.",
+  "limit": "Freehand drawing can require the path itself. Moving the completed drawing ordinarily does not."
+}

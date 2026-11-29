@@ -14,6 +14,23 @@ test('each board command is discoverable with a typed MCP schema',()=>{
   assert.equal(operation.safeParse({op:'recordStep',id:'s',operations:[{op:'primitive',name:'isometry'}]}).success,true);
 });
 
+test('custom block CRUD uses the same typed operations in batches and recorded steps',()=>{
+  const id = 'projector';
+  const operations = [
+    {op:'defineNotation',notation:{id,label:'Projector',shape:'rect'}},
+    {op:'updateNotation',id,changes:{label:'Filter',shape:'diamond',role:'operator'}},
+    {op:'deleteNotation',id},
+  ];
+  assert.deepEqual(operations.map(item=>operation.parse(item)),operations);
+  assert.deepEqual(operation.parse({op:'recordStep',id:'seq',operations}).operations,operations);
+  assert.deepEqual(apply(createBoard(),operations),createBoard());
+  for (const changes of [{id:'other'},{role:'invalid'},{shape:'wire'}]) {
+    const update = {op:'updateNotation',id,changes};
+    assert.equal(operation.safeParse(update).success,false);
+    assert.throws(()=>apply(createBoard(),[operations[0],update]));
+  }
+});
+
 test('source path bases survive typed updates, board serialization and copying',()=>{
   const add = operation.parse({op:'add',kind:'plot',id:'plot',path:'result.csv',pathBase:'board',points:[[1,2]]});
   const update = operation.parse({op:'update',id:'plot',changes:{path:'/data/result.csv',pathBase:'absolute'}});

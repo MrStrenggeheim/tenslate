@@ -1,0 +1,13 @@
+{
+  "id": "pointer-target",
+  "type": "rule",
+  "title": "Measure the active area of neighboring targets",
+  "body": "Start with a hit area of at least 24 by 24 CSS pixels for each pointer target.",
+  "scope": "Web pointer interfaces evaluated against WCAG 2.2 AA.",
+  "method": "Inspect hit boxes. For a smaller target, center a 24 CSS pixel diameter circle on its bounding box and check clearance from all other targets and other undersized targets’ circles.",
+  "severity": "error",
+  "source": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#target-size-minimum",
+  "do": "Increase the padding of each icon button while keeping its glyph compact.",
+  "dont": "Count a margin as part of a button’s hit box.",
+  "limit": "Evaluate the spacing, equivalent control, inline text, user-agent control and essential presentation exceptions before reporting a failure."
+}

@@ -116,6 +116,49 @@ test('fuse and unfuse restore nonadjacent axes and explicit output order', () =>
   assert.deepEqual(restored.output,b.output);
 });
 
+test('custom block renames preserve graph identity, custom labels and earlier checkpoints', () => {
+  const notation = {id:'projector',label:'Projector',shape:'rect'};
+  const start = apply(createBoard(),[
+    {op:'defineNotation',notation}, {op:'add',kind:notation.id,id:'default'},
+    {op:'add',kind:notation.id,id:'named',label:'P₁'}, {op:'leg',id:'default'},
+    {op:'createSequence',id:'seq',label:'Edits'},
+  ]);
+  const changes = {label:'Filter',shape:'diamond',role:'operator'};
+  const edited = apply(start,[{op:'recordStep',id:'seq',operations:[{op:'updateNotation',id:notation.id,changes}]}]);
+  const loaded = validate(JSON.parse(JSON.stringify(edited)));
+  assert.deepEqual(loaded.notations,[{...notation,...changes}]);
+  assert.deepEqual(loaded.nodes,[{...start.nodes[0],label:'Filter'},start.nodes[1]]);
+  assert.deepEqual(loaded.indices,start.indices);
+  assert.deepEqual(loaded.output,start.output);
+  const earlier = apply(loaded,[{op:'seekSequence',id:'seq',step:0}]);
+  assert.deepEqual(earlier.notations,[notation]);
+  assert.equal(earlier.nodes[0].label,'Projector');
+  assert.deepEqual(apply(earlier,[{op:'seekSequence',id:'seq',step:1}]),loaded);
+  assert.throws(()=>apply(start,[{op:'updateNotation',id:notation.id,changes:{id:'other'}}]),/updates accept/);
+  assert.throws(()=>apply(start,[{op:'defineNotation',notation}]),/Duplicate id/);
+  assert.deepEqual(start.notations,[notation]);
+});
+
+test('deleting a definition checks live and saved instances atomically across sequences', () => {
+  const {notationUsage} = require('../media/notation');
+  const notation = {id:'projector',label:'Projector',shape:'rect'};
+  const remove = {op:'deleteNotation',id:notation.id};
+  const empty = apply(createBoard(),[{op:'defineNotation',notation},{op:'createSequence',id:'empty',label:'Empty'}]);
+  const live = apply(empty,[{op:'add',kind:notation.id,id:'p'}]);
+  assert.deepEqual(notationUsage(live,notation.id),{liveInstances:1,savedInstances:0});
+  assert.throws(()=>apply(live,[remove]),/instances/);
+  const saved = apply(live,[{op:'createSequence',id:'used',label:'Used'},
+    {op:'recordStep',id:'used',operations:[{op:'delete',ids:['p']}]}]);
+  assert.deepEqual(notationUsage(saved,notation.id),{liveInstances:0,savedInstances:1});
+  const original = structuredClone(saved);
+  assert.throws(()=>apply(saved,[{op:'deleteSequence',id:'empty'},remove]),/saved steps/);
+  assert.deepEqual(saved,original);
+  const removed = apply(saved,[{op:'deleteSequence',id:'used'},remove]);
+  assert.deepEqual(removed.notations,[]);
+  assert.deepEqual(removed.sequences[0].frames[0].state.notations,[notation]);
+  assert.deepEqual(validate(JSON.parse(JSON.stringify(removed))),removed);
+});
+
 test('a data-defined notation behaves as a tensor across grid changes', () => {
   const b = apply(createBoard(),[{op:'defineNotation',notation:{id:'isometry',label:'Isometry',shape:'triangle'}},
     {op:'add',id:'W',kind:'isometry',w:3,h:5},{op:'leg',id:'W',dim:'χ',side:'top'},{op:'grid',size:40}]);

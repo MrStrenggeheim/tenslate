@@ -1,0 +1,13 @@
+{
+  "id": "operation-feedback",
+  "type": "rule",
+  "title": "Distinguish draft edits from saved changes",
+  "body": "Show which stage an operation has reached when the system can confirm it.",
+  "scope": "Editors and workflows where completion is delayed.",
+  "method": "Delay or interrupt the request and compare the displayed state with the stored result.",
+  "severity": "warning",
+  "source": "https://jnd.org/books/the-design-of-everyday-things-revised-and-expanded-edition/",
+  "do": "Keep the editor in a saving state until the server acknowledges the write.",
+  "dont": "Display “Saved” as soon as the user presses the button.",
+  "limit": "Instant local actions can give sufficient feedback through their visible result."
+}

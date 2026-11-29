@@ -1,0 +1,13 @@
+{
+  "id": "focus-visible",
+  "type": "rule",
+  "title": "Show which control will receive the next keystroke",
+  "body": "Provide a keyboard mode with a visible indicator on the focused control.",
+  "scope": "Web interfaces with keyboard-operable elements.",
+  "method": "Tab through each region and locate the focused item before pressing a key.",
+  "severity": "error",
+  "source": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#focus-visible",
+  "do": "Give the selected tab and the keyboard-focused tab distinguishable treatments.",
+  "dont": "Remove the browser outline without supplying a visible replacement.",
+  "limit": "This check covers visibility. Focus order and obscuration need separate inspection."
+}

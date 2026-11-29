@@ -49,6 +49,33 @@ async function checkStandaloneSources(root, run) {
   assert.equal(vscode.window.activeTextEditor.selection.start.line,1);
 }
 
+async function checkCustomBlockPersistence(root, run) {
+  const uri = vscode.Uri.joinPath(root,'catalog.board.json');
+  const read = async () => JSON.parse(await fs.readFile(uri.fsPath,'utf8'));
+  const edit = async operations => {
+    const {revision} = await run('axonquill.getBoard',uri);
+    return run('axonquill.applyOperations',{uri:uri.toString(),expectedRevision:revision,operations});
+  };
+  await fs.writeFile(uri.fsPath,JSON.stringify(createBoard()));
+  await run('axonquill.openBoard',uri);
+  const notation = {id:'boundary',label:'Boundary map',shape:'diamond'};
+  await edit([{op:'defineNotation',notation}]);
+  assert.deepEqual((await read()).nodes,[]);
+  await edit([{op:'updateNotation',id:'boundary',changes:{label:'Boundary operator',shape:'triangle'}}]);
+  await run('workbench.action.closeActiveEditor');
+  await run('vscode.openWith',uri,'axonquill.board');
+  const reopened = await run('axonquill.getBoard',uri);
+  assert.deepEqual(reopened.board.notations,[{...notation,label:'Boundary operator',shape:'triangle'}]);
+  await edit([{op:'add',kind:'boundary',id:'b',x:3,y:4}]);
+  const inUse = await read();
+  const remove = [{op:'deleteNotation',id:'boundary'}];
+  await assert.rejects(edit(remove),/Remove instances/i);
+  assert.deepEqual(await read(),inUse);
+  await edit([{op:'delete',ids:['b']}]);
+  await edit(remove);
+  assert.deepEqual((await read()).notations,[]);
+}
+
 exports.run = async function () {
   const run = vscode.commands.executeCommand;
   const root = vscode.workspace.workspaceFolders[0].uri;
@@ -125,5 +152,6 @@ exports.run = async function () {
   await eventually(async () => JSON.stringify(JSON.parse(await fs.readFile(uri.fsPath,'utf8'))) === JSON.stringify(saved),
     'One undo did not restore and save every aligned object.');
   await checkStandaloneSources(root,run);
+  await checkCustomBlockPersistence(root,run);
   console.log('Axonquill extension host passed: transactions, undo/redo, save/reopen, selection and standalone sources.');
 };

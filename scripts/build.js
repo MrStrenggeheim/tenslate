@@ -46,7 +46,7 @@ const iconNames = {
   edit:'pencil', sliders:'sliders-horizontal', contract:'minimize-2', split:'split', fuse:'merge', trace:'repeat-2',
   refresh:'refresh-cw', more:'ellipsis', cutBond:'scissors',
   indexDirection:'arrow-up', resetPort:'rotate-ccw', connectIndex:'link-2', disconnectIndex:'unlink', deleteIndex:'trash',
-  plus:'plus', minus:'minus', down:'chevron-down', cursor:'mouse-pointer-2', hand:'hand',
+  plus:'plus', minus:'minus', down:'chevron-down', next:'chevron-right', back:'chevron-left', cursor:'mouse-pointer-2', hand:'hand',
   undo:'undo-2', redo:'redo-2', grid:'grid-2x2', help:'circle-question-mark', fit:'maximize', close:'x',
   code:'braces', network:'workflow', note:'sticky-note', plot:'chart-line', mps:'git-commit-horizontal',
   peps:'grid-2x2', ttn:'network', ring:'hexagon', layers:'layers', sequence:'list-video', export:'image-down',

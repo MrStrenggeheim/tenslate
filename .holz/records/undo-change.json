@@ -1,0 +1,13 @@
+{
+  "id": "undo-change",
+  "type": "rule",
+  "title": "Let people reverse a recoverable edit",
+  "body": "Restore the affected item and its meaningful state when the user undoes an operation.",
+  "scope": "Editing actions whose effects can be reliably reversed.",
+  "method": "Remove a middle item, undo, and compare its position and contents with the original.",
+  "severity": "warning",
+  "source": "https://www.cs.umd.edu/users/ben/goldenrules.html",
+  "do": "Restore an archived item to its previous collection.",
+  "dont": "Offer undo for a message that recipients can already read.",
+  "limit": "For actions with irreversible external effects, explain the consequence before commitment."
+}

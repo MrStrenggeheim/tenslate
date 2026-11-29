@@ -36,10 +36,10 @@
     space = false,
     camera = prior.camera || { x: 50, y: 60, z: 1 };
   let invalid = false,
-    insertAt,
     editSelectionAfter,
     insertedNoteId,
     axisSubmission,
+    catalogSubmission,
     lastNotice = '',
     autoFitAfter = false;
   const icons = window.AxonquillIcons;
@@ -106,7 +106,7 @@
     if (opts.insertKey) {
       const [op] = operations;
       pendingInsert = op.id ? {key:opts.insertKey, id:op.id}
-        : {key:opts.insertKey, type:'template', x:op.x ?? 2,
+        : {key:opts.insertKey, type:'template', template:op.template, x:op.x ?? 2,
           y:op.y ?? (board.nodes.length ? Math.max(...board.nodes.map(n => n.y + n.h)) + 3 : 2)};
     }
     post('apply', { revision, operations });
@@ -1087,11 +1087,6 @@
     return f;
   }
   function place() {
-    if (insertAt) {
-      const pt = insertAt;
-      insertAt = null;
-      return pt;
-    }
     let x = Math.round((canvas.clientWidth * 0.38 - camera.x) / (camera.z * board.grid)),
       y = Math.round((canvas.clientHeight * 0.38 - camera.y) / (camera.z * board.grid));
     while (board.nodes.some((n) => x < n.x + n.w + 1 && x + 4 > n.x && y < n.y + n.h + 1 && y + 2 > n.y))
@@ -1102,13 +1097,13 @@
     return 'n-' + Array.from(crypto.getRandomValues(new Uint32Array(4)),
       n => n.toString(16).padStart(8, '0')).join('');
   }
-  function insertTemplate(id) {
+  function insertTemplate(id,anchor) {
     const op = {op:'template', template:id};
-    if (insertAt) Object.assign(op, place());
+    if (anchor) Object.assign(op,anchor);
     apply([op], {fit:true, insertKey:'template:' + id});
   }
-  function insertFile(kind) {
-    const point = place();
+  function insertFile(kind,anchor) {
+    const point = anchor || place();
     pendingFileInserts.set(kind, {key:'object:' + kind, ...point});
     post(kind === 'plot' ? 'importPlot' : 'addCode', {revision, ...point});
   }
@@ -1127,9 +1122,13 @@
     const added = nextBoard.nodes.filter(node => !oldIds.has(node.id));
     const appendOnly = nextBoard.nodes.length === oldIds.size + added.length;
     if (pendingInsert?.type === 'template') {
-      const {key, x, y} = pendingInsert;
-      if (appendOnly && added.length > 1 && added.every(node => node.kind === 'tensor') &&
-          Math.min(...added.map(node => node.x)) === x && Math.min(...added.map(node => node.y)) === y)
+      const {key, template, x, y} = pendingInsert;
+      const expected = template === 'circuit' ? added.length === 1 && added[0].kind === 'circuit'
+        : added.length > 1 && added.every(node => node.kind === 'tensor');
+      // MERA's leftmost isometry starts two grid cells inside the template.
+      const left = template === 'mera' ? x + 2 : x;
+      if (appendOnly && expected &&
+          Math.min(...added.map(node => node.x)) === left && Math.min(...added.map(node => node.y)) === y)
         remember(key);
       pendingInsert = undefined;
     }
@@ -1140,24 +1139,60 @@
     }
     pendingFileInserts.clear();
   }
-  function insertMenu() {
+  function insertMenu(anchor, initialTab = 'components', restoreFocus) {
     if (invalid || !board) return;
-    modal('Insert', (body) => {
+    modal('Insert', container => {
+      const body = html('div','insert-catalog');
+      container.append(body);
       const search = html('input', 'insert-search');
       search.type = 'search';
-      search.placeholder = 'Search objects and templates';
+      search.placeholder = 'Search all collections';
       search.setAttribute('aria-label', 'Find an item to insert');
       body.append(search);
+      const tabs = html('div','catalog-tabs');
+      tabs.setAttribute('role','tablist');
+      tabs.setAttribute('aria-label','Component catalog');
+      const panels = new Map();
+      const tabButtons = new Map();
+      let activeTab = initialTab;
+      for (const [id,label] of [['components','Components'],['examples','Examples'],['custom','Custom blocks']]) {
+        const tab = button(label,() => { activeTab = id; updateResults(); },'catalog-tab');
+        tab.setAttribute('role','tab');
+        tab.setAttribute('aria-controls','catalog-' + id);
+        tab.id = 'catalog-tab-' + id;
+        tabButtons.set(id,tab);
+        tabs.append(tab);
+        const panel = html('section','catalog-panel');
+        panel.id = 'catalog-' + id;
+        panel.setAttribute('role','tabpanel');
+        panel.setAttribute('aria-labelledby',tab.id);
+        panels.set(id,panel);
+      }
+      const results = html('div','catalog-results');
+      results.append(...panels.values());
+      body.append(tabs,results);
+      tabs.addEventListener('keydown', event => {
+        const keys = [...tabButtons.keys()];
+        const index = keys.indexOf(activeTab);
+        const next = {ArrowRight:(index+1)%keys.length, ArrowLeft:(index+keys.length-1)%keys.length,
+          Home:0, End:keys.length-1}[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        activeTab = keys[next];
+        updateResults();
+        tabButtons.get(keys[next]).focus();
+      });
       const groups = [];
       const entriesByKey = new Map();
       const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      function choices(title, entries, category) {
+      function choices(panelId, title, entries, category) {
+        const panel = panels.get(panelId);
         const heading = html('h3', 'group-title', title);
-        body.append(heading);
+        panel.append(heading);
         const list = html('div', 'insert-grid');
         const items = [];
-        if (category) groups.push({heading,list,items});
-        body.append(list);
+        if (category) groups.push({panelId,heading,list,items});
+        panel.append(list);
         for (const entry of entries) {
           const [id, label, ico, fn, style, aliases = ''] = entry;
           if (category) entriesByKey.set(category + ':' + id, entry);
@@ -1171,23 +1206,25 @@
           b.prepend(glyph);
           list.append(b);
         }
-        return {heading,list};
+        return {heading,list,items};
       }
-      choices('Objects', [
+      const ordinary = choices('components','Tensor', [
         [
           'tensor',
-          'Tensor',
+          'General tensor',
           'network',
-          kind => apply([{op:'add', kind, id:insertId(), ...place()}],
+          kind => apply([{op:'add', kind, id:insertId(), ...(anchor || place())}],
             {selectNew:true, insertKey:'object:' + kind}),
         ],
+      ], 'object');
+      const objects = choices('components','Objects', [
         [
           'note',
           'Note',
           'note',
           (kind) => {
             const id = insertId();
-            const operation = { op: 'add', kind, id, text: '', ...place() };
+            const operation = { op: 'add', kind, id, text: '', ...(anchor || place()) };
             const insert = () => {
               if (invalid) return;
               if (pending) afterProperties.push(insert);
@@ -1201,115 +1238,282 @@
           undefined,
           'markdown text math equation latex',
         ],
-        ['plot', 'Plot from data', 'plot', insertFile],
-        ['code', 'Code reference', 'code', insertFile],
+        ['plot', 'Plot from data', 'plot', kind => insertFile(kind,anchor)],
+        ['code', 'Code reference', 'code', kind => insertFile(kind,anchor)],
         ['circuit', 'Blank quantum circuit', 'layers',
-          kind => apply([{op:'add',kind,id:insertId(), ...place()}], {selectNew:true,fit:true,insertKey:'object:' + kind}),
+          kind => apply([{op:'add',kind,id:insertId(), ...(anchor || place())}], {selectNew:true,fit:true,insertKey:'object:' + kind}),
           undefined, 'qubit gate wire'],
       ], 'object');
       choices(
-        'Network templates',
+        'examples',
+        'Worked examples',
         Object.entries(templates).map(([id, name]) => [
           id,
           name,
           ['mps', 'mpo'].includes(id) ? 'mps' : icons[id] ? id : 'layers',
-          insertTemplate,
+          id => insertTemplate(id,anchor),
           undefined,
-          id === 'circuit' ? 'quantum circuit bell pair qubit measurement' : '',
+          id === 'circuit' ? 'template quantum circuit bell pair qubit measurement' : 'network template',
         ]),
         'template',
       );
-      choices('Tensor components', Object.entries(notation.primitives).map(([id, primitive]) => {
+      const variants = choices('components','Tensor variants', Object.entries(notation.primitives).map(([id, primitive]) => {
         const style = notation.appearance({notation:primitive.role,axes:[]},undefined,board.tensorShape);
         return [id, primitive.label, style.shape, () =>
-          apply([{op:'primitive', name:id, id:insertId(), ...place()}],
-            {selectNew:true, insertKey:'primitive:' + id}), style];
+          apply([{op:'primitive', name:id, id:insertId(), ...(anchor || place())}],
+            {selectNew:true, insertKey:'primitive:' + id}), style, primitive.symbol + ' ' + primitive.role];
       }), 'primitive');
       const customs = (board.notations || []).map((n) => [
         n.id,
         n.label,
-        'network',
-        kind => apply([{op:'add', kind, id:insertId(), label:n.label, ...place()}],
+        n.shape === 'polygon' ? 'network' : n.shape,
+        kind => apply([{op:'add', kind, id:insertId(), label:n.label, ...(anchor || place())}],
           {selectNew:true, insertKey:'notation:' + kind}),
+        undefined, [n.shape,n.role].filter(Boolean).join(' '),
       ]);
-      if (customs.length) choices('Notation', customs, 'notation');
+      const customList = customs.length && choices('custom','Custom tensor blocks', customs, 'notation');
       const recents = recentInserts.map(key => entriesByKey.get(key)).filter(Boolean);
-      const recent = recents.length ? choices('Recent', recents) : undefined;
-      if (recent) search.after(recent.heading, recent.list);
-      const noMatches = html('p','panel-hint','No matching components.');
+      const recent = recents.length ? choices('components','Recent', recents) : undefined;
+      const componentPanel = panels.get('components');
+      const history = html('details', 'catalog-history');
+      if (recent) {
+        recent.heading.remove();
+        history.append(html('summary','','Recent inserts'), recent.list);
+        componentPanel.append(history);
+      }
+      objects.list.classList.add('catalog-families');
+      let browsingTensors = false;
+      const family = button('Tensor', () => {
+        browsingTensors = true;
+        updateResults();
+        ordinary.items[0].button.focus();
+      }, 'tensor-family');
+      family.prepend(icon('network'));
+      family.append(icon('next'));
+      family.setAttribute('aria-controls','tensor-variants');
+      variants.list.id = 'tensor-variants';
+      objects.list.prepend(family);
+      const back = button('Back to components', leaveTensors, 'catalog-back');
+      back.prepend(icon('back'));
+      componentPanel.prepend(back);
+      function leaveTensors() {
+        browsingTensors = false;
+        updateResults();
+        family.focus();
+      }
+      const noMatches = html('p','panel-hint','No matching items. Try another name.');
+      noMatches.setAttribute('role','status');
       noMatches.hidden = true;
-      const footer = html('footer', 'group');
-      footer.append(button('Define notation', () => {
-        close();
-        defineNotation();
-      }, 'field-apply'));
-      body.append(noMatches, footer);
-      search.addEventListener('input', () => {
+      const footer = html('footer', 'catalog-footer');
+      const returnToCustom = focus => insertMenu(anchor,'custom',focus);
+      const manage = button('New custom block', () =>
+        notationForm(undefined,returnToCustom), 'field-apply');
+      footer.append(manage);
+      const customPanel = panels.get('custom');
+      const empty = html('p','panel-hint','No custom blocks yet.');
+      customPanel.append(empty,footer);
+      for (const [i, definition] of (board.notations || []).entries()) {
+        const insert = customList.items[i].button;
+        insert.dataset.notationId = definition.id;
+        const row = html('div','catalog-manage-row');
+        insert.replaceWith(row);
+        const editLabel = 'Edit ' + definition.label;
+        const deleteLabel = 'Delete ' + definition.label;
+        const edit = inspectorIcon('edit',editLabel,() =>
+          notationForm(definition,returnToCustom));
+        const remove = inspectorIcon('deleteIndex',deleteLabel,() =>
+          confirmDeleteNotation(definition,returnToCustom));
+        const {liveInstances,savedInstances} = notation.notationUsage(board,definition.id);
+        remove.disabled = Boolean(liveInstances || savedInstances);
+        row.append(insert,edit,remove);
+        if (remove.disabled) {
+          const reason = html('small','catalog-usage',
+            'In use · ' + liveInstances + ' on canvas · ' + savedInstances + ' in saved steps');
+          remove.title = reason.textContent;
+          row.append(reason);
+        }
+      }
+      results.append(noMatches);
+      function showTab(id) {
+        activeTab = id;
+        for (const [key,panel] of panels) {
+          const selected = key === id;
+          panel.hidden = !selected;
+          tabButtons.get(key).setAttribute('aria-selected',String(selected));
+          tabButtons.get(key).tabIndex = selected ? 0 : -1;
+        }
+      }
+      function updateResults() {
         const query = words(search.value);
         let any = false;
-        if (recent) recent.heading.hidden = recent.list.hidden = Boolean(search.value.trim());
-        for (const {heading,list,items} of groups) {
+        const searching = query.length > 0;
+        history.hidden = searching || browsingTensors;
+        for (const {panelId,heading,list,items} of groups) {
           for (const {button,terms} of items)
             button.hidden = !query.every(word => terms.some(term => term.startsWith(word)));
           heading.hidden = list.hidden = items.every(item => item.button.hidden);
           if (!list.hidden) any = true;
+          if (query.length) panels.get(panelId).hidden = false;
         }
-        noMatches.hidden = any;
+        if (!query.length) showTab(activeTab);
+        if (!searching) {
+          ordinary.list.hidden = variants.heading.hidden = variants.list.hidden = !browsingTensors;
+          ordinary.heading.hidden = objects.heading.hidden = true;
+          objects.list.hidden = browsingTensors;
+        }
+        family.hidden = searching || browsingTensors;
+        back.hidden = !browsingTensors || searching;
+        family.setAttribute('aria-expanded',String(browsingTensors));
+        empty.hidden = searching || Boolean(customs.length);
+        tabs.hidden = searching || browsingTensors;
+        panels.get('custom').querySelectorAll('.catalog-manage-row .square,.catalog-footer').forEach(item => item.hidden = Boolean(query.length));
+        noMatches.hidden = !searching || any;
+      }
+      updateResults();
+      search.addEventListener('input', updateResults);
+      for (const element of [results,search]) element.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !browsingTensors || search.value) return;
+        event.preventDefault();
+        event.stopPropagation();
+        leaveTensors();
       });
       search.addEventListener('keydown', e => {
-        const match = body.querySelector('.insert-grid:not([hidden]) button:not([hidden])');
+        const match = [...results.querySelectorAll('.insert-grid button')].find(item => !item.disabled && item.checkVisibility());
         if (!match || !['Enter','ArrowDown'].includes(e.key)) return;
         e.preventDefault();
         if (e.key === 'Enter') match.click(); else match.focus();
       });
-      requestAnimationFrame(() => search.focus());
+      requestAnimationFrame(() => {
+        const target = restoreFocus && [...body.querySelectorAll('button')].find(item => typeof restoreFocus === 'string' ? item.title === restoreFocus : item.dataset.notationId === restoreFocus.id);
+        (target || search).focus();
+      });
     });
   }
-  function defineNotation() {
-    modal('Define notation', (body) =>
-      submitForm(
-        body,
-        'Create notation',
-        (form) => {
-          const label = field(form, 'Display name', '');
-          label.required = true;
-          const id = field(form, 'Kind identifier', '');
-          id.required = true;
-          label.addEventListener('input', () => {
-            if (!id.dataset.edited)
-              id.value = label.value
-                .toLowerCase()
-                .trim()
-                .replace(/[^a-z0-9]+/g, '-');
-          });
-          id.addEventListener('input', () => (id.dataset.edited = 1));
-          return {
-            label,
-            id,
-            shape: field(form, 'Shape', 'rect', 'select', [
-              ['rect', 'Rectangle'],
-              ['ellipse', 'Ellipse'],
-              ['triangle', 'Triangle'],
-              ['diamond', 'Diamond'],
-            ]),
-          };
-        },
-        ({ label, id, shape }) => {
-          if (!label.value.trim() || !id.value.trim()) return;
-          close();
-          apply(
-            [
-              {
-                op: 'defineNotation',
-                notation: { id: id.value.trim(), label: label.value.trim(), shape: shape.value },
-              },
-              { op: 'add', kind: id.value.trim(), label: label.value.trim(), ...place() },
-            ],
-            { selectNew: true },
-          );
-        },
-      ),
-    );
+  function submitCatalogChange(container, submit, operation, matches, onSuccess) {
+    const error = container.querySelector('[role="alert"]');
+    const fields = [...container.querySelectorAll('input:enabled, select:enabled')];
+    let sent = false;
+    error.textContent = '';
+    for (const field of fields) field.disabled = true;
+    submit.disabled = true;
+    const send = () => {
+      if (!container.isConnected || !$('popup').open) return;
+      if (pending || flushProperties()) {
+        afterProperties.push(send);
+        return;
+      }
+      sent = true;
+      apply([operation]);
+    };
+    catalogSubmission = {
+      confirm() {
+        if (!sent || !matches(board)) return;
+        catalogSubmission = undefined;
+        if (container.isConnected && $('popup').open) onSuccess();
+      },
+      reject(message) {
+        catalogSubmission = undefined;
+        if (!container.isConnected || !$('popup').open) return;
+        for (const field of fields) field.disabled = false;
+        submit.disabled = false;
+        error.textContent = message;
+        submit.focus();
+      },
+    };
+    send();
+  }
+  function catalogCancel(container,returnToCatalog) {
+    container.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      returnToCatalog();
+    });
+    return button('Cancel',returnToCatalog);
+  }
+  function notationForm(existing,returnToCatalog) {
+    modal(existing ? 'Edit custom block' : 'New custom block', body => {
+      const form = submitForm(body,existing ? 'Save changes' : 'Create custom block', form => {
+        const label = field(form,'Display name',existing?.label || '');
+        const id = field(form,'Kind identifier',existing?.id || '');
+        id.disabled = Boolean(existing);
+        label.required = id.required = true;
+        label.addEventListener('input', () => {
+          label.setCustomValidity('');
+          if (!existing && !id.dataset.edited) {
+            id.setCustomValidity('');
+            id.value = label.value.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-');
+          }
+        });
+        id.addEventListener('input', () => { id.dataset.edited = 'true'; id.setCustomValidity(''); });
+        const shapes = [['rect','Rectangle'],['ellipse','Ellipse'],['triangle','Triangle'],['diamond','Diamond']];
+        if (existing?.shape === 'polygon') shapes.push(['polygon','Polygon']);
+        return {label,id,shape:field(form,'Shape',existing?.shape || 'rect','select',shapes)};
+      }, ({label,id,shape}) => {
+        const name = label.value.trim(), kind = id.value.trim();
+        if (!name || !kind) {
+          const missing = name ? id : label;
+          missing.setCustomValidity(name ? 'Enter an identifier.' : 'Enter a display name.');
+          missing.reportValidity();
+          return;
+        }
+        let operation;
+        if (existing) {
+          const current = board.notations.find(item => item.id === kind);
+          if (current?.label === name && current.shape === shape.value)
+            return returnToCatalog({id:kind});
+          if (!current || current.label !== existing.label || current.shape !== existing.shape) {
+            error.textContent = 'This definition changed. Return to Custom blocks to review it.';
+            return;
+          }
+          const changes = {label:name};
+          if (shape.value !== 'polygon') changes.shape = shape.value;
+          operation = {op:'updateNotation',id:existing.id,changes};
+        } else {
+          if (['tensor','note','equation','plot','code','circuit'].includes(kind) ||
+              board.notations.some(n => n.id === kind)) {
+            id.setCustomValidity('Choose an unused identifier.');
+            id.reportValidity();
+            return;
+          }
+          operation = {op:'defineNotation',notation:{id:kind,label:name,shape:shape.value}};
+        }
+        const matches = board => board.notations.some(item =>
+          item.id === kind && item.label === name && item.shape === shape.value);
+        submitCatalogChange(form,form.querySelector('[type=submit]'),operation,matches,
+          () => returnToCatalog({id:kind}));
+      });
+      const error = html('p','catalog-error');
+      error.setAttribute('role','alert');
+      form.append(error,catalogCancel(form,() => returnToCatalog(existing ? 'Edit ' + existing.label : 'New custom block')));
+      form.querySelector('input').focus();
+    });
+  }
+  function confirmDeleteNotation(definition,returnToCatalog) {
+    modal('Delete custom block', body => {
+      body.append(html('p','','Delete “' + definition.label + '” from this board?'));
+      const actions = html('div','catalog-actions');
+      const cancel = catalogCancel(actions,() => returnToCatalog('Delete ' + definition.label));
+      const error = html('p','catalog-error');
+      error.setAttribute('role','alert');
+      const remove = button('Delete block',() => {
+        const current = board.notations.find(item => item.id === definition.id);
+        if (!current || current.label !== definition.label || current.shape !== definition.shape) {
+          error.textContent = 'This definition changed. Return to Custom blocks to review it.';
+          return;
+        }
+        const usage = notation.notationUsage(board,definition.id);
+        if (usage.liveInstances || usage.savedInstances) {
+          error.textContent = 'This block is in use on the canvas or in a saved step.';
+          return;
+        }
+        submitCatalogChange(actions,remove,{op:'deleteNotation',id:definition.id},
+          board => !board.notations.some(n => n.id === definition.id),() => returnToCatalog('New custom block'));
+      },'danger');
+      actions.append(error,cancel,remove);
+      body.append(actions);
+      cancel.focus();
+    });
   }
   function axisDetails(n, a) {
     const dim = board.indices.find((i) => i.id === a.index)?.dim;
@@ -2428,8 +2632,7 @@
     if (index) return indexMenu(index.dataset.index, e.clientX, e.clientY);
     hideMenu();
     const p = cell(e);
-    insertAt = { x: Math.round(p.x), y: Math.round(p.y) };
-    insertMenu();
+    insertMenu({x:Math.round(p.x),y:Math.round(p.y)});
   });
   objectMenu.addEventListener('keydown', (e) => {
     e.stopPropagation();
@@ -3141,12 +3344,10 @@
   const bindings = {
     repair: () => post('editJson'),
     insert: () => {
-      insertAt = null;
       insertMenu();
     },
-    first: insertMenu,
+    first: () => insertMenu(),
     firstNetwork: () => {
-      insertAt = null;
       insertTemplate('mps');
     },
     cutBond: () => { if (selectedIndex) cutIndex(selectedIndex); },
@@ -3398,7 +3599,6 @@
     if (key === 'i') {
       e.preventDefault();
       e.stopPropagation();
-      insertAt = null;
       insertMenu();
       return;
     }
@@ -3481,6 +3681,7 @@
       $('invalid').hidden = true;
       confirmInserts(m.board, m.revision);
       board = m.board;
+      if (changed) catalogSubmission?.confirm();
       if (circuitSubmission) {
         const {id,changes} = circuitSubmission;
         const node = board.nodes.find(item => item.id === id);
@@ -3564,6 +3765,7 @@
       insertedNoteId = undefined;
       pendingInsert = undefined;
       pendingFileInserts.clear();
+      catalogSubmission?.reject(m.message);
       axisSubmission?.reject(m.message);
       circuitSubmission?.reject(m.message);
       circuitSubmission = undefined;

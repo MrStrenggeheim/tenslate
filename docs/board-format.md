@@ -114,6 +114,8 @@ Read generated axis and index IDs from the resulting document.
 | `primitive` | `name`, optional `id,label,x,y,dim` | Insert a standard tensor component with its axes. |
 | `add` | `kind`, optional `id,label,x,y,w,h` and kind-specific fields | Insert an object. |
 | `defineNotation` | `notation:{id,label,shape,points?}` | Register a tensor kind on this board. |
+| `updateNotation` | `id,changes:{label?,shape?,role?}` | Edit a custom block definition. Live instances using its old default label follow the rename. |
+| `deleteNotation` | `id` | Remove an unused definition. A live instance or a saved sequence frame using that kind prevents deletion. |
 | `move` | `id,x,y` | Move one object. |
 | `align` | `ids` (2+), `axis`, `anchor` | Align objects to an edge or the center of their combined bounds. |
 | `distribute` | `ids` (3+), `axis` | Evenly space object edges between the fixed outer objects. |

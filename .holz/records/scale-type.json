@@ -1,0 +1,13 @@
+{
+  "id": "scale-type",
+  "type": "rule",
+  "title": "Let content rearrange at larger type sizes",
+  "body": "Allow labels and values to stack when they outgrow a row.",
+  "scope": "Apple interfaces supporting Dynamic Type.",
+  "method": "Run a common task at the largest supported accessibility size and check every label needed to finish.",
+  "severity": "warning",
+  "source": "https://developer.apple.com/design/human-interface-guidelines/typography",
+  "do": "Move a delivery estimate below its label when the pair stops fitting.",
+  "dont": "Fix a row height that cuts the last line off an address.",
+  "limit": "Familiar secondary controls may use a platform-specific treatment. Check whether users can still complete the task."
+}

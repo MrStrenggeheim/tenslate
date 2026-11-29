@@ -1,0 +1,13 @@
+{
+  "id": "recover-input",
+  "type": "rule",
+  "title": "Keep the user’s work after a validation failure",
+  "body": "Identify the field that needs attention and retain the submitted values so the user can make a focused correction.",
+  "scope": "Recoverable form-entry errors.",
+  "method": "Submit one invalid value among valid answers, correct it, and verify the remaining inputs survived.",
+  "severity": "warning",
+  "source": "https://design-system.service.gov.uk/components/error-message/",
+  "do": "Keep the entered street and city when the postal code needs correction.",
+  "dont": "Reset the entire shipping form after a rejected postal code.",
+  "limit": "A service outage needs service-level recovery. A field error implies that changing the answer can resolve it."
+}

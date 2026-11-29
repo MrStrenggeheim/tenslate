@@ -2,35 +2,9 @@
 
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const {chromium, expect} = require('@playwright/test');
+const {expect} = require('@playwright/test');
 const {createBoard, apply} = require('../../model');
-
-async function openEditor(t, initialBoard, viewport) {
-  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE});
-  t.after(() => browser.close());
-  const page = await browser.newPage({viewport});
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  t.after(() => assert.deepEqual(errors, []));
-  const operations = [];
-  await page.exposeFunction('sendToHost', message => {
-    if (message.type === 'apply') operations.push(message);
-  });
-  const media = path.join(__dirname, '../../media');
-  await page.setContent(await fs.readFile(path.join(media, 'editor.html'), 'utf8'));
-  await page.evaluate(() => {
-    window.acquireVsCodeApi = () => ({getState:() => ({}), setState() {}, postMessage:window.sendToHost});
-  });
-  await page.addStyleTag({path:path.join(media, 'editor.css')});
-  for (const name of ['vendor/notes.js', 'vendor/icons.js', 'notation.js', 'geometry.js', 'editor.js'])
-    await page.addScriptTag({path:path.join(media, name)});
-  const send = (message) => page.evaluate(data => window.postMessage(data, '*'), message);
-  const state = (board, revision, filename = 'Test board') => send({type:'state', board, revision, filename});
-  await state(initialBoard, 1);
-  return {page, operations, state, send};
-}
+const {openEditor} = require('./insert-editor.cjs');
 
 test('Insert finds note aliases and MPO, then focuses the acknowledged note', async t => {
   const board = apply(createBoard(), [{op:'createSequence',id:'sequence',label:'Example sequence'}]);
@@ -40,11 +14,15 @@ test('Insert finds note aliases and MPO, then focuses the acknowledged note', as
   const dialog = page.getByRole('dialog', {name:'Insert'});
   const search = dialog.getByRole('searchbox');
   const entries = dialog.locator('.insert-grid').getByRole('button');
-  const define = dialog.locator('footer').getByRole('button', {name:'Define notation'});
   await expect(search).toBeFocused();
-  await expect(search).toHaveAttribute('placeholder', 'Search objects and templates');
-  await expect(dialog.getByRole('heading', {name:'Network templates'})).toBeVisible();
-  await expect(entries.filter({hasText:'Define notation'})).toHaveCount(0);
+  await expect(search).toHaveAccessibleName('Find an item to insert');
+  await expect(dialog.getByRole('tab', {name:'Components'})).toHaveAttribute('aria-selected', 'true');
+  await dialog.getByRole('tab',{name:'Examples'}).click();
+  await expect(dialog.getByRole('heading',{name:'Worked examples'})).toBeVisible();
+  await expect(dialog.getByRole('tabpanel',{name:'Examples'}).getByRole('button',{name:'Matrix product operator'})).toBeVisible();
+  await dialog.getByRole('tab',{name:'Custom blocks'}).click();
+  await expect(dialog.getByRole('button',{name:'New custom block'})).toBeVisible();
+  await expect(entries.filter({hasText:'New custom block'})).toHaveCount(0);
   for (const query of ['equation', 'LaTeX', 'markdown eq']) {
     await search.fill(query);
     await expect(entries).toHaveText(['Note']);
@@ -56,13 +34,10 @@ test('Insert finds note aliases and MPO, then focuses the acknowledged note', as
   await search.fill('no such entry');
   await expect(search).toHaveValue('no such entry');
   await expect(entries).toHaveCount(0);
-  await expect(dialog.getByText('No matching components.')).toBeVisible();
+  await expect(dialog.getByText(/no match/i)).toBeVisible();
   await search.press('Enter');
   await expect(dialog).toBeVisible();
-  await define.click();
-  await expect(page.getByRole('dialog', {name:'Define notation'})).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.locator('#insert').click();
+  assert.deepEqual(operations, []);
   await search.fill('latex');
   await search.press('ArrowDown');
   await expect(entries).toBeFocused();

@@ -11,8 +11,19 @@ Each board lives in a `*.board.json` file in your research repository.
 4. Undo to recover the original network and its layout.
 
 Run **Axonquill: New Scientific Board** to start from an empty canvas.
-Use **Insert** to add a network, a tensor component, a Markdown note, a plot, or a code reference.
+Open **Insert**, press **I**, or right-click an empty spot on the canvas to add something there.
 The editor works offline, including mathematical typesetting.
+
+## Choose what to insert
+
+| Collection | Use it for |
+| --- | --- |
+| **Components** | Add one object. Choose **Tensor** for a general tensor or a preset such as Matrix. Notes, plots, code references and blank circuits are peer object types. |
+| **Examples** | Start from a ready-made network or a worked circuit, such as a matrix product state or quantum teleportation. |
+| **Custom blocks** | Create, insert, edit, or remove reusable tensor shapes defined on this board. |
+
+Type a name or abbreviation such as **Matrix** or **MPO** to search across collections.
+A custom definition travels with the board file. Remove its live and saved-step usages before deleting the definition.
 
 ## Draw on the grid
 
@@ -63,7 +74,7 @@ In **Canvas settings**, choose **Square** or **Round** for ordinary tensors thro
 The choice travels with the JSON and exported SVG; authored outlines and specialized symbols take precedence.
 Tensor symbols and leg count remain readable without color.
 The palette distinguishes sage state tensors, blue operators, jade isometries, plum unitaries, graphite COPY nodes and ochre spectra.
-Use **Insert → Tensor components** for a scalar, vector, matrix, order-3 tensor, identity wire, COPY node, isometry or unitary with ready-to-connect legs.
+Use **Insert → Components → Tensor** for a scalar, vector, matrix, order-3 tensor, identity wire, COPY node, isometry or unitary with ready-to-connect legs.
 
 ## Draw a quantum circuit
 

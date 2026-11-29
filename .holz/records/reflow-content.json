@@ -1,0 +1,13 @@
+{
+  "id": "reflow-content",
+  "type": "rule",
+  "title": "Keep reading and controls on one scroll axis",
+  "body": "Let ordinary content wrap as the available reading width shrinks.",
+  "scope": "Web content at AA, including zoomed layouts.",
+  "method": "Test vertically scrolling content at 320 CSS pixels wide and horizontally scrolling content at 256 CSS pixels high. Check for lost information or functions.",
+  "severity": "error",
+  "source": "https://www.w3.org/TR/2024/REC-WCAG22-20241212/#reflow",
+  "do": "Keep a wide comparison table in its own scrolling region and let the surrounding instructions wrap.",
+  "dont": "Force the whole page to scroll sideways to read each paragraph.",
+  "limit": "Two-dimensional layout can be essential for a map or data table. Assess the surrounding content separately."
+}

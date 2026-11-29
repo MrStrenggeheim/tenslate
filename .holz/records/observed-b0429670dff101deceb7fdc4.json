@@ -1,0 +1,12 @@
+{
+  "id": "observed-b0429670dff101deceb7fdc4",
+  "type": "component",
+  "title": "combobox",
+  "role": "combobox",
+  "status": "observed",
+  "file": "media/editor.html",
+  "files": [
+    "media/editor.html"
+  ],
+  "usagesAtDiscovery": 1
+}

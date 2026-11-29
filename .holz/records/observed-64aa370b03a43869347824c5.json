@@ -1,0 +1,12 @@
+{
+  "id": "observed-64aa370b03a43869347824c5",
+  "type": "component",
+  "title": "button",
+  "role": "button",
+  "status": "observed",
+  "file": "media/editor.html",
+  "files": [
+    "media/editor.html"
+  ],
+  "usagesAtDiscovery": 33
+}

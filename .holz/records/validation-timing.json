@@ -1,0 +1,13 @@
+{
+  "id": "validation-timing",
+  "type": "rule",
+  "title": "Wait until an answer can be evaluated",
+  "body": "Introduce validation when the user has had a reasonable chance to finish the answer.",
+  "scope": "Forms considering inline feedback for structured input.",
+  "method": "Type a valid answer slowly, correct a rejected answer, and watch when messages appear and clear.",
+  "severity": "warning",
+  "source": "https://alistapart.com/article/inline-validation-in-web-forms/",
+  "do": "Let a user finish typing the year before reporting that it is too short.",
+  "dont": "Show an invalid-date error after the first digit.",
+  "limit": "The study used registration forms. A live character count or a service that validates on submission can call for different timing."
+}

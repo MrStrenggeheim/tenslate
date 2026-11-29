@@ -1,0 +1,22 @@
+{
+  "id": "insert-compact",
+  "type": "reference",
+  "title": "Insert on a narrow scientific board",
+  "fixture": ".holz/cache/insert-preview.html",
+  "viewport": {
+    "width": 360,
+    "height": 640
+  },
+  "theme": "light",
+  "state": "Components",
+  "steps": [
+    {
+      "action": "click",
+      "selector": "#insert"
+    }
+  ],
+  "description": "Run npm run build and npm run preview:insert before capture. The preview loads the production webview against the worked contraction example.",
+  "links": [
+    "insert-catalog"
+  ]
+}

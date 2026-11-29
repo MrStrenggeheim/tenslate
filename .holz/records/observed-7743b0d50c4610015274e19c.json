@@ -1,0 +1,12 @@
+{
+  "id": "observed-7743b0d50c4610015274e19c",
+  "type": "component",
+  "title": "heading-2",
+  "role": "heading-2",
+  "status": "observed",
+  "file": "media/editor.html",
+  "files": [
+    "media/editor.html"
+  ],
+  "usagesAtDiscovery": 1
+}

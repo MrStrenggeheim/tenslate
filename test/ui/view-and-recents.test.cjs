@@ -363,9 +363,9 @@ test('Recent inserts follow confirmed additions and never duplicate filtered res
   const {page} = editor;
   const dialog = page.getByRole('dialog', {name:'Insert'});
   const search = dialog.getByRole('searchbox');
-  const recent = dialog.getByRole('heading', {name:'Recent', exact:true});
-  const recentEntries = dialog.locator('.group-title', {hasText:/^Recent$/})
-    .locator('+ .insert-grid').getByRole('button');
+  const history = dialog.locator('details').filter({has:page.getByText('Recent inserts',{exact:true})});
+  const recent = history.locator('summary');
+  const recentEntries = history.getByRole('button');
   const list = dialog.locator('.insert-grid').getByRole('button');
   const open = () => page.locator('#insert').click();
   async function choose(query, name) {
@@ -381,7 +381,7 @@ test('Recent inserts follow confirmed additions and never duplicate filtered res
     await editor.edit((await editor.take('apply')).operations);
   }
 
-  await choose('tensor', 'Tensor');
+  await choose('tensor', 'General tensor');
   const first = await editor.take('apply');
   await open();
   await expect(recent).toBeHidden();
@@ -398,32 +398,37 @@ test('Recent inserts follow confirmed additions and never duplicate filtered res
   await choose('code', 'Code reference');
   const file = await editor.take('addCode');
   await editor.edit([{op:'add', kind:'code', path:'script.py', x:file.x, y:file.y}]);
-  await commit('tensor', 'Tensor');
+  await commit('tensor', 'General tensor');
   await commit('matrix product op', 'Matrix product operator');
   await commit('scalar', 'Scalar');
   await commit('latex', 'Note');
-  await commit('tensor', 'Tensor');
+  await commit('tensor', 'General tensor');
   await open();
-  await expect(recentEntries).toHaveText(['Tensor', 'Note', 'Scalar', 'Matrix product operator', 'Code reference']);
+  await recent.press('Enter');
+  const expected = ['General tensor', 'Note', 'Scalar', 'Matrix product operator', 'Code reference'];
+  await expect(recentEntries).toHaveText(expected);
   await search.fill('latex');
   await expect(list).toHaveText(['Note']);
   await search.press('ArrowDown');
   await expect(list.first()).toBeFocused();
   await search.fill('no matching item');
   await expect(list).toHaveCount(0);
-  await expect(dialog.getByText('No matching components.')).toBeVisible();
+  await expect(dialog.getByText(/no match/i)).toBeVisible();
   await search.fill('');
-  await expect(recentEntries).toHaveCount(5);
+  await expect(recent).toBeVisible();
+  await expect(recentEntries).toHaveText(expected);
   await page.keyboard.press('Escape');
   await editor.reload(await editor.view());
   await open();
-  await expect(recentEntries).toHaveText(['Tensor', 'Note', 'Scalar', 'Matrix product operator', 'Code reference']);
+  await recent.press('Enter');
+  await expect(recentEntries).toHaveText(expected);
   await page.keyboard.press('Escape');
   await choose('plot', 'Plot from data');
   const plot = await editor.take('importPlot');
   await editor.edit([{op:'add', kind:'plot', path:'series.csv', x:plot.x, y:plot.y}]);
   await open();
-  await expect(recentEntries).toHaveText(['Plot from data', 'Tensor', 'Note', 'Scalar', 'Matrix product operator']);
+  await recent.press('Enter');
+  await expect(recentEntries).toHaveText(['Plot from data', ...expected.slice(0,4)]);
 });
 
 test('zoom decimates visible dots while preserving the 24 px board grid', async t => {
