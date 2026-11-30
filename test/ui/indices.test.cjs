@@ -112,7 +112,7 @@ test('create and connect indices, then independently edit labels and dimensions'
   await expect(dimField).toBeVisible();
   await expect(dimField).toHaveValue('χ');
   await a.click();
-  await expect(page.locator('.index-fields')).toHaveJSProperty('open',false);
+  await expect(page.locator('.index-fields')).toHaveJSProperty('open',true);
   const wire=page.locator(`[data-wire="${aIndex}"]`);
   await wire.focus();
   await wire.press('Enter');
@@ -175,5 +175,21 @@ test('create and connect indices, then independently edit labels and dimensions'
   await labelInput.press('Enter');
   await expect(fallback.locator('text')).toHaveText('σ');
   assert.deepEqual(board.indices[0],{id:'2',dim:2,label:'σ'});
+  board=apply(board,[
+    {op:'add',kind:'tensor',id:'U',label:'U',x:10,y:3},
+    {op:'leg',id:'U',side:'left',dim:2},
+  ]);
+  revision++;
+  await state();
+  const firstTip=page.locator('[data-port][data-owner="T"]');
+  const otherTip=page.locator('[data-port][data-owner="U"]');
+  const beforeSelect=batches.length;
+  for (const tip of [firstTip,otherTip]) {
+    await tip.click();
+    const id=await tip.getAttribute('data-index');
+    await expect(page.locator('[data-wire="'+id+'"]')).toHaveAttribute('aria-pressed','true');
+  }
+  assert.equal(batches.length,beforeSelect);
+  await expect(open).toHaveCount(2);
   assert.deepEqual(errors,[]);
 });

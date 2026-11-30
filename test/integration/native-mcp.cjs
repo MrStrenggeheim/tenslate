@@ -140,12 +140,12 @@ async function main() {
     const batch = {uri:board.uri, expectedRevision:board.revision, operations:[{op:'grid',size:48}]};
     const result = await call('apply_operations',batch);
     assert.ok(!result.isError,result.content[0].text);
-    await frame.locator('#grid').click();
+    await frame.locator('#zoom').click();
     await expect(frame.getByRole('spinbutton',{name:'Cell size (pixels)'})).toHaveValue('48');
     await page.keyboard.press('Escape');
     assert.equal((await call('apply_operations',batch)).isError,true);
     await activateHistory(frame,'Undo');
-    await frame.locator('#grid').click();
+    await frame.locator('#zoom').click();
     await expect(frame.getByRole('spinbutton',{name:'Cell size (pixels)'})).toHaveValue('32');
     await page.keyboard.press('Escape');
     await checkKeyboard(page, frame, path.join(workspace,'sample.board.json'));
@@ -222,8 +222,8 @@ async function main() {
       assert.ok(exported.includes('d="'+wire.d+'"'),'Standalone SVG should use the same route as the editor.');
     }
     const chooseRound = async () => {
-      await frame.getByRole('button',{name:'Canvas settings'}).click();
-      const settings = frame.getByRole('dialog',{name:'Canvas settings'});
+      await frame.locator('#zoom').click();
+      const settings = frame.getByRole('dialog',{name:'Zoom options'});
       const shape = settings.getByRole('combobox',{name:'Ordinary tensor shape'});
       await shape.selectOption('round');
       await expect(frame.locator('[data-node] ellipse.body')).toHaveCount(6);
@@ -247,7 +247,7 @@ async function main() {
     for (const d of await frame.locator('g[data-index] > .bond').evaluateAll(paths => paths.map(p=>p.getAttribute('d')))) {
       assert.ok(roundSvg.includes('d="'+d+'"'));
     }
-    await frame.getByRole('button',{name:'Canvas settings'}).click();
+    await frame.locator('#zoom').click();
     const shape = frame.getByRole('combobox',{name:'Ordinary tensor shape'});
     await shape.selectOption('square');
     await expect(frame.locator('[data-node] rect.body')).toHaveCount(6);
@@ -329,7 +329,7 @@ async function main() {
     await sequenceFrame.locator('#boardCommands').press('Enter');
     await expect(sequenceFrame.getByRole('button',{name:'Keyboard shortcuts'})).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(sequenceFrame.locator('#gridValue')).toHaveText('24 px');
+    await expect(sequenceFrame.getByLabel('Cell size (pixels)')).toHaveValue('24');
     assert.equal(await fs.readFile(sequenceFile,'utf8'),beforePreview);
     assert.equal((await read('get_board')).revision,beforePreviewRevision);
     await expect(sequenceFrame.getByRole('button',{name:'Back to current board',exact:true})).toBeVisible();

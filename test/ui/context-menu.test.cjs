@@ -106,8 +106,6 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   await page.keyboard.press('F2');
   await expect(label).toBeFocused();
   const width = page.getByRole('spinbutton', {name:'Width (cells)'});
-  await expect(width).toBeHidden();
-  await page.getByText('Geometry',{exact:true}).press('Space');
   await expect(width).toBeVisible();
   const basisData = () => board.nodes.find((n) => n.id === 'basis');
   await label.fill('A private draft');
@@ -216,7 +214,7 @@ test('object and bond menus respect selection, keyboard focus, revision and view
 
   await basis.click();
   await basis.press('F2');
-  await expect(page.locator('.index-fields')).toHaveJSProperty('open',false);
+  await expect(page.locator('.index-fields')).toHaveJSProperty('open',true);
   const finalLabel = page.getByRole('textbox', {name:'Label',exact:true});
   await finalLabel.fill('Saved before opening JSON');
   await page.locator('#boardCommands').click();

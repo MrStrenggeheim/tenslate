@@ -40,7 +40,7 @@ async function openEditor(t, initialBoard) {
     for (const name of ['vendor/notes.js', 'vendor/icons.js', 'notation.js', 'geometry.js', 'circuit.js', 'circuit-editor.js', 'editor.js'])
       await page.addScriptTag({path:path.join(media, name)});
     await send({type:'state', board, revision, filename:'Test board'});
-    await expect(page.locator('#grid')).toBeEnabled();
+    await expect(page.locator('#zoom')).toBeEnabled();
   }
   await load();
   return {
@@ -66,9 +66,9 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
   const board = apply(createBoard(), [{op:'add', id:'a', x:2, y:2}, {op:'leg', id:'a', dim:3}]);
   const editor = await openEditor(t, board);
   const {page} = editor;
-  const trigger = page.getByRole('button', {name:'Canvas settings'});
+  const trigger = page.locator('#zoom');
   const canvas = page.locator('#canvas');
-  const panel = page.getByRole('dialog', {name:'Canvas settings'});
+  const panel = page.getByRole('dialog', {name:'Zoom options'});
   const grid = panel.getByRole('spinbutton', {name:'Cell size (pixels)'});
   const shape = panel.getByRole('combobox', {name:'Ordinary tensor shape'});
   const dimensions = panel.getByRole('checkbox', {name:'Show index dimensions'});
@@ -78,10 +78,12 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
     await trigger.focus();
     await page.keyboard.press('Enter');
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(panel.getByRole('slider')).toBeFocused();
+    await panel.getByRole('button',{name:'Fit board'}).press('Tab');
     await expect(grid).toBeFocused();
     const anchor = await trigger.boundingBox();
     const box = await panel.boundingBox();
-    assert.ok(box.y >= anchor.y + anchor.height && box.x >= 0 && box.x + box.width <= width);
+    assert.ok(box.y + box.height <= anchor.y && box.x >= 0 && box.x + box.width <= width);
     await page.keyboard.press('Tab');
     await expect(shape).toBeFocused();
     await page.keyboard.press('Tab');
@@ -131,7 +133,7 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
   assert.equal(shapeEdit.revision, gridEdit.revision + 1);
   assert.deepEqual(shapeEdit.operations, [{op:'tensorShape',shape:'square'}]);
   await editor.edit(shapeEdit.operations);
-  await expect(page.locator('#gridValue')).toHaveText('48 px');
+  await expect(page.getByLabel('Cell size (pixels)')).toHaveValue('48');
   await expect(page.locator('[data-node="a"] rect.body')).toBeVisible();
   await expect(shape).toHaveValue('square');
   await expect(panel).toBeVisible();
@@ -147,7 +149,7 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
   const blurred = await editor.take('apply');
   assert.deepEqual(blurred.operations, [{op:'grid',size:56}]);
   await editor.edit(blurred.operations);
-  await expect(page.locator('#gridValue')).toHaveText('56 px');
+  await expect(page.getByLabel('Cell size (pixels)')).toHaveValue('56');
   await expect(grid).toHaveValue('56');
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
@@ -220,7 +222,7 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
   await expect(page.locator('[data-node="a"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(trigger).toBeFocused();
   await trigger.click();
-  await fitSelection.focus();
+  await panel.getByRole('checkbox',{name:'Show index dimensions'}).focus();
   await page.keyboard.press('Tab');
   await expect(page.locator('#fit')).toBeFocused();
   await expect(panel).toBeHidden();
@@ -494,7 +496,7 @@ test('zoom decimates visible dots while preserving the 24 px board grid', async 
   for (let i=0;i<3;i++) await percent.press('ArrowRight');
   await expect(percent).toHaveAttribute('aria-valuetext','25%');
   await expect(dots).toHaveAttribute('width','24');
-  await expect(page.locator('#gridValue')).toHaveText('24 px');
+  await expect(page.getByLabel('Cell size (pixels)')).toHaveValue('24');
   assert.deepEqual(editor.operations(),[]);
 });
 
@@ -606,7 +608,7 @@ test('The header shows the board name between the logo and Insert and moves hist
   const editor = await openEditor(t,board);
   const {page} = editor;
   const header = page.locator('header');
-  const trigger = header.getByRole('button',{name:'Board commands'});
+  const trigger = header.locator('#boardCommands');
   const panel = page.getByRole('dialog',{name:'Board commands'});
   const logo = header.getByRole('img',{name:'TenSlate',exact:true});
   const title = header.locator('#boardTitle');
@@ -615,6 +617,7 @@ test('The header shows the board name between the logo and Insert and moves hist
   await expect(title).toHaveText('Test board');
   await editor.send({type:'state',board,revision:2,filename:name + '.board.json'});
   await expect(title).toHaveText(name);
+  await expect(trigger).toHaveAccessibleName(name);
 
   for (const width of [320,661,660,1120]) {
     const compact = width <= 660;
@@ -654,7 +657,7 @@ test('The header shows the board name between the logo and Insert and moves hist
 test('Board commands work from the keyboard and invalid JSON can be repaired', async t => {
   const editor = await openEditor(t,createBoard());
   const {page} = editor;
-  const trigger = page.getByRole('button',{name:'Board commands'});
+  const trigger = page.locator('#boardCommands');
   await page.setViewportSize({width:660,height:560});
   await trigger.press('Enter');
   await expect(page.locator('#undo')).toBeFocused();
@@ -716,8 +719,8 @@ test('Tensor selection preserves the whole contraction study and editing keeps i
     assert.ok(tools.x >= insert.x + insert.width && tools.x + tools.width <= width);
     await page.getByRole('button',{name:'Edit properties'}).press('Enter');
     await expect(page.getByRole('textbox',{name:'Label',exact:true})).toBeFocused();
-    await expect(page.locator('.index-fields')).toHaveJSProperty('open',false);
-    await expect(page.locator('.geometry-fields:not(.index-fields)')).toHaveJSProperty('open',false);
+    await expect(page.locator('.index-fields')).toHaveJSProperty('open',true);
+    await expect(page.locator('.geometry-fields:not(.index-fields)')).toHaveJSProperty('open',true);
     const drawer = await page.locator('#sidebar').boundingBox();
     if (width <= 500) {
       const canvas = await page.locator('#canvas').boundingBox();
@@ -826,5 +829,35 @@ test('a board with saved steps reopens with the user’s inspector preferences',
   await expect(drawer).toBeHidden();
   await inspect.press('Enter');
   await expect(page.getByRole('button',{name:'Properties',exact:true})).toBeFocused();
+  assert.deepEqual(editor.operations(),[]);
+});
+
+test('inspector disclosures remember independent choices across selection and view reload', async t => {
+  const editor = await openEditor(t,require('../../examples/contraction.board.json'));
+  const {page} = editor;
+  const geometry = page.locator('details.geometry-fields:not(.index-fields)');
+  const indices = page.locator('details.index-fields');
+  async function openTensor(id) {
+    const node = page.locator('[data-node="' + id + '"]');
+    await node.click();
+    await node.press('F2');
+  }
+  await openTensor('basis');
+  await expect(geometry).toHaveJSProperty('open',true);
+  await expect(indices).toHaveJSProperty('open',true);
+  await geometry.locator('summary').click();
+  await expect.poll(async () => (await editor.view()).sectionOpen.geometry).toBe(false);
+  await openTensor('amplitude');
+  await expect(geometry).toHaveJSProperty('open',false);
+  await expect(indices).toHaveJSProperty('open',true);
+  await indices.locator('summary').click();
+  await expect.poll(async () => (await editor.view()).sectionOpen.indices).toBe(false);
+  await editor.reload(await editor.view());
+  await openTensor('basis');
+  await expect(geometry).toHaveJSProperty('open',false);
+  await expect(indices).toHaveJSProperty('open',false);
+  await indices.locator('summary').press('Enter');
+  await expect(indices).toHaveJSProperty('open',true);
+  await expect(geometry).toHaveJSProperty('open',false);
   assert.deepEqual(editor.operations(),[]);
 });

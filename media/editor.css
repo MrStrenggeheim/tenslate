@@ -132,7 +132,7 @@ header {
   display: flex;
   align-items: center;
   background: var(--panel);
-  gap: 4px;
+  gap: 8px;
   min-height: 48px;
   padding: 5px 12px;
   border-bottom: 1px solid var(--line);
@@ -142,6 +142,7 @@ header {
   flex: none;
   margin-inline-end: 3px;
 }
+#boardCommands { min-width: 0; }
 #boardTitle {
   min-width: 0;
   max-width: min(25vw, 24ch);
@@ -149,7 +150,6 @@ header {
   white-space: nowrap;
   text-overflow: ellipsis;
   font-weight: 600;
-  margin-inline-end: 4px;
 }
 .board-tools {
   display: flex;
@@ -439,7 +439,6 @@ h1 {
   font-size: 12px;
   min-width: calc(7ch + 22px);
 }
-#grid[aria-expanded='true'],
 #zoom[aria-expanded='true'] {
   background: var(--tint);
   color: var(--accent);
@@ -644,6 +643,7 @@ textarea {
   flex: 1;
   min-width: 0;
 }
+.geometry-fields { padding-block-start: 12px; }
 .geometry-fields summary {
   width: fit-content;
   min-height: 24px;
@@ -847,6 +847,37 @@ dialog::backdrop {
   font-family: var(--mono);
   color: var(--muted);
 }
+#popup[open]:has(.insert-catalog) {
+  inset: var(--insert-y) auto auto var(--insert-x);
+  transform: translate(-50%, -50%);
+  margin: 0;
+  width: min(450px, calc(var(--insert-width) - 16px));
+  height: min(400px, calc(var(--insert-height) - 16px));
+  max-height: none;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  container-type: size;
+  padding: clamp(3px, calc((var(--insert-height) - 100px) / 4), 12px) 12px;
+}
+#popupBody:has(.insert-catalog), .insert-catalog {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.insert-catalog .catalog-results {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+}
+@container (max-height: 175px) {
+  .dialoghead:has(+ #popupBody .insert-catalog) { padding-bottom: 0; }
+  #popupBody:has(.insert-catalog) { overflow: auto; }
+  .insert-catalog { flex: none; }
+  .insert-catalog .catalog-results { overflow: visible; }
+}
 .insert-search {
   width: 100%;
   min-height: var(--control);
@@ -941,7 +972,7 @@ dialog::backdrop {
   .wide {
     display: none;
   }
-  .board-tools :is(#sequence, #grid), #selectionMenu { width: var(--control); padding: 0; }
+  .board-tools #sequence, #selectionMenu { width: var(--control); padding: 0; }
 }
 @media (max-width: 500px) {
   main {
@@ -1064,7 +1095,6 @@ dialog::backdrop {
   #selectionMenu { width: var(--control); padding: 0; }
 }
 #selectionTools button, #insert { flex: none; }
-#gridValue { display: none; }
 #sequence[aria-expanded="true"], #boardCommands[aria-expanded="true"] {
   background: var(--tint);
   color: var(--accent);
@@ -1072,8 +1102,6 @@ dialog::backdrop {
 #commandPanel {
   width: min(202px, calc(100vw - 12px));
   padding: 5px;
-  top: 48px;
-  right: 6px;
 }
 #commandPanel:popover-open, #commandPanel [role='group'] { display: grid; }
 #commandPanel button { padding: 7px 10px; justify-content: flex-start; }
@@ -1113,7 +1141,8 @@ dialog::backdrop {
 }
 #zoomOptions #in { grid-column: 3; }
 #zoomOptions .zoom-scale { grid-area: 1 / 2; }
-#zoomOptions .zoom-actions { grid-column: 1 / -1; }
+#zoomOptions .zoom-actions, #canvasSettings { grid-column: 1 / -1; }
+#canvasSettings { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
 #selectionTools [data-selection-action="edit"] { font-weight: 600; }
 #app:has(#inspector:not([hidden])) #selectionTools [data-selection-action="edit"],
 #app:has(#invalid:not([hidden])) #selectionTools { display: none; }
@@ -1121,7 +1150,7 @@ dialog::backdrop {
 #sidebarViews button[aria-pressed="true"] { color: var(--accent); background: var(--tint); }
 
 @media (max-width: 500px) {
-  header { gap: 2px; padding-inline: 6px; }
+  header { gap: 4px; padding-inline: 6px; }
   header:has(#selectionTools button:not([hidden])) #boardTitle {
     max-width: clamp(6ch, calc(100vw - 290px), 16ch);
   }
@@ -1136,3 +1165,6 @@ dialog::backdrop {
   header:has(#selectionTools button:not([hidden])) #insert { width: var(--control); }
   header:has(#selectionTools button:not([hidden])) #insert .insert-label { display: none; }
 }
+
+/* A single, quiet thumb on each native scrolling surface. */
+* { scrollbar-width: thin; scrollbar-color: var(--vscode-scrollbarSlider-background, var(--grid)) transparent; }

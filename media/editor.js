@@ -13,6 +13,7 @@
   let sidebarOpen = prior.sidebarOpen ?? prior.sequenceOpen;
   let sidebarTab = prior.sidebarTab ?? (prior.sequenceOpen ? 'sequences' : undefined);
   const sidebarScroll = prior.sidebarScroll || {};
+  const sectionOpen = {geometry:true, indices:true, ...prior.sectionOpen};
   let sequenceId = prior.sequenceId, requestedSequence, sequencePreview;
   let dimensionsVisible = prior.dimensionsVisible !== false;
   function displayDimensions() {
@@ -29,7 +30,6 @@
     revision,
     selection = new Set(prior.ids || []),
     selectedIndex,
-    firstPort,
     drag,
     pending = false;
   let tool = 'select',
@@ -87,7 +87,7 @@
     api.postMessage({ type, ...extra });
   }
   function saveView() {
-    api.setState({ camera, ids: [...selection], dimensionsVisible, sidebarOpen, sidebarTab, sidebarScroll, sequenceId, recentInserts });
+    api.setState({ camera, ids: [...selection], dimensionsVisible, sidebarOpen, sidebarTab, sidebarScroll, sectionOpen, sequenceId, recentInserts });
   }
   function notice(msg, error = false) {
     lastNotice = msg;
@@ -117,37 +117,29 @@
   function selected(ids) {
     flushProperties();
     const next = new Set(ids);
-    if (selectedIndex || next.size !== selection.size || [...next].some(id => !selection.has(id))) {
-      indicesOpen = false;
-      geometryOpen = false;
-    }
     selectedIndex = undefined;
     indexInspectorNode = undefined;
     indexInspectorAxis = undefined;
     hoveredIndex = undefined;
     selection = next;
     if (selection.size !== 1 || !selection.has(activeCircuitPart?.node)) activeCircuitPart = undefined;
-    if (!selection.size) firstPort = null;
     post('selection', { ids: [...selection] });
     saveView();
     draw();
     properties();
   }
   let indexInspectorNode, indexInspectorAxis, hoveredIndex;
-  let indicesOpen = false;
   let indexAngles = new Map();
-  function selectIndex(id) {
+  function selectIndex(id, nodeId, axisId) {
     if (!board.indices.some(index => index.id === id)) return;
     flushProperties();
     const owners = board.nodes.filter(node => node.axes?.some(axis => axis.index === id));
     const prior = selection.size === 1 ? [...selection][0] : indexInspectorNode;
-    const owner = owners.find(node => node.id === prior) ?? owners[0];
+    const owner = owners.find(node => node.id === (nodeId ?? prior)) ?? owners[0];
     indexInspectorNode = owner?.id;
-    indexInspectorAxis = owner?.axes.find(axis => axis.index === id)?.id;
+    indexInspectorAxis = axisId ?? owner?.axes.find(axis => axis.index === id)?.id;
     selection = new Set();
     selectedIndex = id;
-    indicesOpen = true;
-    firstPort = undefined;
     hoveredIndex = undefined;
     saveView();
     post('selection',{ids:[],index:id});
@@ -294,32 +286,15 @@
   function portLabel(node, axis) {
     return node.label + ' · axis ' + (node.axes.indexOf(axis)+1);
   }
-  function editPort(axisId) {
-    const node = board.nodes.find(n => n.axes?.some(a => a.id === axisId));
-    if (!node || pending || invalid) return;
-    const axis = node.axes.find(a => a.id === axisId);
-    const point = ports(node).find(p => p.a === axis);
-    const {nearestPort,portSlots} = window.AxonquillGeometry;
-    const placement = axis.port?.side ? axis.port : nearestPort(node,shape(node),board.grid,point.x,point.y,point.side);
-    const openedRevision = revision;
-    function commit(port) {
-      close();
-      if (revision !== openedRevision) {
-        notice('The board changed. Reopen port placement to edit it.',true);
-        return;
-      }
-      apply([{op:'setPort',axis:axisId,port}]);
+  function activateEndpoint(axisId, edit = false) {
+    const node = board.nodes.find(node => node.axes?.some(axis => axis.id === axisId));
+    const axis = node?.axes.find(axis => axis.id === axisId);
+    if (!axis) return;
+    selectIndex(axis.index, node.id, axis.id);
+    if (edit) {
+      editSelectedIndex(axis.index);
+      inspector.querySelector('.index-fields[open] .index-row[aria-current="true"] [data-index-control="angle"]')?.focus();
     }
-    modal('Port placement · ' + portLabel(node,axis), body => {
-      const form = submitForm(body,'Pin port', f => ({
-        side:field(f,'Direction',placement.side,'select',directionOptions()),
-        slot:field(f,'Position in direction',placement.slot,'select',
-          Array.from({length:portSlots},(_,i) => [i+1,(i+1)*10+'%'])),
-      }), ({side,slot}) => commit({side:side.value,slot:Number(slot.value)}));
-      const reset = button('Reset to Auto',() => commit(null));
-      reset.disabled = !axis.port;
-      form.append(reset);
-    });
   }
   function previewPort(e) {
     const n = previewProperties(board.nodes.find(n => n.id === drag.node));
@@ -354,17 +329,12 @@
     return {node,side,...(axis ? {axis} : {})};
   }
   function joinEdges(a,b) {
-    firstPort = null;
     apply([{op:'connectEdges',from:endpointSpec(a),to:endpointSpec(b),reuseOpen:false,attachment:'center'}]);
   }
-  function activateEdge(edge) {
-    if (edge.axis) { connectPort(edge.axis); return; }
-    const source = [...world.querySelectorAll('[data-port]')].find(el=>el.dataset.port===firstPort);
-    if (source) joinEdges(edgeControl(source),edge);
-    else {
-      const node = board.nodes.find(item => item.id === edge.node);
-      apply([{op:'leg',id:edge.node,side:newLegDirection(node,edge.side),dim:2}]);
-    }
+  function activateEdge(edge, edit = false) {
+    if (edge.axis) return activateEndpoint(edge.axis, edit);
+    const node = board.nodes.find(item => item.id === edge.node);
+    apply([{op:'leg',id:edge.node,side:newLegDirection(node,edge.side),dim:2}]);
   }
   function dropEdge(e) {
     const hit = document.elementFromPoint(e.clientX,e.clientY);
@@ -468,21 +438,6 @@
       }
     });
     input.focus(); input.select();
-  }
-  function connectPort(id) {
-    if (!firstPort) {
-      firstPort = id;
-      notice('Choose a second open index to connect.');
-      draw();
-      properties();
-      return;
-    }
-    const a = firstPort;
-    firstPort = null;
-    if (id !== a) apply([{ op: 'connect', a, b: id, attachment:'center' }]);
-    else notice('Connection canceled.');
-    draw();
-    properties();
   }
   function appearance(n, view = board) {
     return notation.appearance(n, view.notations.find(t => t.id === n.kind), view.tensorShape);
@@ -964,11 +919,11 @@
       const right = left + width;
       if (route.openEnd && view.output.includes(id)) {
         const p=pts[0], {x,y}=route.openEnd;
-        svg('circle',{cx:x,cy:y,r:3,class:!sequencePreview && p.a.id===firstPort?'active-pin':'pin'},pins);
+        svg('circle',{cx:x,cy:y,r:3,class:'pin'},pins);
         const hit=svg('circle',{cx:x,cy:y,r:7,class:'axis-hit','data-port':p.a.id,'data-owner':p.n.id,
           'data-side':p.a.side,'data-x':x,'data-y':y,'data-index':id,tabindex:0,role:'button',
-          'aria-label':'Connect '+p.n.label+' '+p.a.side+' index'},pins);
-        svg('title',{},hit).textContent='Drag to a tensor edge or choose two open legs';
+          'aria-label':'Select '+p.n.label+' '+p.a.side+' index'},pins);
+        svg('title',{},hit).textContent='Select index · drag to connect · press Enter to edit angle';
       }
       if (!sequencePreview && id === selectedIndex) {
         if (pts.length > 1) cutAnchor = { x: pos.x, right, y: pos.y - 5 };
@@ -977,11 +932,11 @@
           const handle = svg('g',{transform:'translate('+x+' '+y+')',role:'button',tabindex:0,
             'data-port-placement':p.a.id,'data-owner':p.n.id,'data-side':p.side,
             'aria-label':'Port placement for '+portLabel(p.n,p.a)+', '+(p.a.port ? 'pinned' : 'Auto'),
-            'aria-haspopup':'dialog',cursor:'grab'},pins);
+            cursor:'grab'},pins);
           svg('circle',{r:12,fill:'transparent'},handle);
           svg('rect',{x:-4.5,y:-4.5,width:9,height:9,rx:1,stroke:'var(--accent)',
             fill:p.a.port?'var(--accent)':'var(--panel)','stroke-width':1.5},handle);
-          svg('title',{},handle).textContent='Drag to pin · click to edit placement';
+          svg('title',{},handle).textContent='Drag to pin · press Enter to edit angle';
         }
       }
     }
@@ -1066,7 +1021,8 @@
       [...world.querySelectorAll('[data-port-placement]')].find(el => el.dataset.portPlacement === focusedPort)
         ?.focus({preventScroll:true});
     $('empty').hidden = !!view.nodes.length || invalid || !!sequencePreview;
-    $('gridValue').textContent = g + ' px';
+    syncCanvasSettings ??= createCanvasSettings($('zoomOptions'));
+    syncCanvasSettings();
     $('fitSelection').disabled = !selection.size;
     for (const row of inspector.querySelectorAll('.index-row')) {
       const angle = indexAngles.get(row.dataset.axis);
@@ -1203,11 +1159,31 @@
     }
     pendingFileInserts.clear();
   }
+  function sizeInsertCatalog() {
+    const popup = $('popup');
+    if (!popup.querySelector('.insert-catalog')) return;
+    const bounds = canvas.getBoundingClientRect();
+    let {width,height} = bounds;
+    if (!sidebar.hidden) {
+      const drawer = sidebar.getBoundingClientRect();
+      if (drawer.top > bounds.top) height = drawer.top - bounds.top;
+      else width = drawer.left - bounds.left;
+    }
+    popup.style.setProperty('--insert-width', width + 'px');
+    popup.style.setProperty('--insert-height', height + 'px');
+    popup.style.setProperty('--insert-x', bounds.left + width / 2 + 'px');
+    popup.style.setProperty('--insert-y', bounds.top + height / 2 + 'px');
+  }
+  const insertLayout = new ResizeObserver(sizeInsertCatalog);
+  insertLayout.observe(canvas);
+  insertLayout.observe($('sidebar'));
+
   function insertMenu(anchor, initialTab = 'components', restoreFocus) {
     if (invalid || !board) return;
     modal('Insert', container => {
       const body = html('div','insert-catalog');
       container.append(body);
+      sizeInsertCatalog();
       const search = html('input', 'insert-search');
       search.type = 'search';
       search.placeholder = 'Search all collections';
@@ -1401,6 +1377,7 @@
         }
       }
       function updateResults() {
+        results.scrollTop = 0;
         const query = words(search.value);
         const searching = Boolean(query.length);
         const matchedPanels = new Set();
@@ -1792,7 +1769,17 @@
     if (pending || flushProperties()) afterProperties.push(() => documentAction(action, details));
     else post(action, action === 'pickSource' ? {...details,revision} : details);
   }
-  let geometryOpen = false;
+  function inspectorDisclosure(key, classes) {
+    const section = html('details', classes);
+    section.open = sectionOpen[key];
+    section.addEventListener('toggle', () => {
+      if (section.isConnected && sectionOpen[key] !== section.open) {
+        sectionOpen[key] = section.open;
+        saveView();
+      }
+    });
+    return section;
+  }
   function details(n) {
     const f = html('form', 'fields');
     inspector.append(f);
@@ -1818,11 +1805,7 @@
       fields.xLabel = field(f, 'Horizontal axis', n.xLabel || '');
       fields.yLabel = field(f, 'Vertical axis', n.yLabel || '');
     }
-    const geometry = html('details', 'geometry-fields');
-    geometry.open = geometryOpen;
-    geometry.addEventListener('toggle', () => {
-      if (geometry.isConnected) geometryOpen = geometry.open;
-    });
+    const geometry = inspectorDisclosure('geometry', 'geometry-fields');
     geometry.append(html('summary', '', 'Geometry'));
     f.append(geometry);
     for (const [a, b] of [
@@ -2102,14 +2085,11 @@
         submitIndexEdit({op:'connect',a:axis.id,b:candidate.id,attachment:'center'});
       }]));
     const {left,bottom} = trigger.getBoundingClientRect();
-    showMenu('Connect index',[compatible,[['Connect on canvas', () => connectPort(axis.id)]]],left,bottom,trigger);
+    if (compatible.length) showMenu('Connect index',[compatible],left,bottom,trigger);
+    else notice('No matching open index.');
   }
   function renderIndices(node) {
-    const section = html('details','geometry-fields index-fields');
-    section.open = indicesOpen;
-    section.addEventListener('toggle', () => {
-      if (section.isConnected) indicesOpen = section.open;
-    });
+    const section = inspectorDisclosure('indices', 'geometry-fields index-fields');
     const title = html('summary','','Indices');
     title.append(html('span','index-count',String(node.axes.length)));
     section.append(title);
@@ -2555,7 +2535,7 @@
       if (d.port) {
         draw();
         apply([{op:'setPort',axis:d.axis,port:d.port}]);
-      } else editPort(d.axis);
+      } else if (!d.moved) activateEndpoint(d.axis);
       return;
     }
     if (d.mode === 'index') {
@@ -2682,13 +2662,10 @@
   }
   function editSelectedIndex(id) {
     if (selectedIndex !== id) selectIndex(id);
-    indicesOpen = true;
     sidebarView('properties', {index:id});
     const section = inspector.querySelector('.index-fields');
-    if (section) {
-      section.open = true;
-      section.querySelector('[aria-current="true"]')?.focus();
-    }
+    if (section?.open) section.querySelector('[aria-current="true"]')?.focus();
+    else section?.querySelector('summary')?.focus();
   }
   function focusAnchor(id) {
     const wire = [...world.querySelectorAll('[data-wire]')].find(el => el.dataset.wire === id);
@@ -2710,8 +2687,11 @@
     const actions = [['Edit index', () => editSelectedIndex(id), '', 'edit'],
       ['Edit dimension', () => editIndexDimension(id, anchor)]];
     const retained = board.output.includes(id);
-    if (ends.length === 1) {
-      if (retained) actions.push(['Connect index', () => connectPort(ends[0].a.id)]);
+    if (ends.length === 1 && retained) {
+      actions.push(['Connect index', () => {
+        const wire = world.querySelector('[data-wire="'+CSS.escape(id)+'"]');
+        connectIndexMenu(ends[0].a, board.indices.find(index => index.id === id).dim, wire);
+      }]);
     } else if (ends.length > 2) {
       for (const { n, a } of ends) {
         actions.push(['Disconnect ' + n.label + ' · ' + axisDetails(n, a).label,
@@ -2783,7 +2763,7 @@
       const anchor = (toolbar ?? trigger).getBoundingClientRect();
 
       const width = popup.offsetWidth, height = popup.offsetHeight;
-      const x = anchor.right - width;
+      const x = toolbar ? anchor.right - width : anchor.left;
       const y = toolbar ? anchor.top - height - 6 : anchor.bottom + 6;
       popup.style.left = Math.max(6, Math.min(x, innerWidth - width - 6)) + 'px';
       popup.style.top = Math.max(6, Math.min(y, innerHeight - height - 6)) + 'px';
@@ -2846,7 +2826,7 @@
     });
     row.append(dimensions, 'Show index dimensions');
     fields.append(row);
-    popup.append(fields);
+    $('canvasSettings').append(fields);
 
     let sizeTimer, sizeEdited = false;
     let queued = {}, sent = {};
@@ -2858,8 +2838,8 @@
       if (sizeHint.textContent !== message) sizeHint.textContent = message;
     }
     function syncFields() {
-      if (!sizeEdited) size.value = queued.size ?? sent.size ?? board.grid;
-      shape.value = queued.shape ?? sent.shape ?? boardShape();
+      if (!sizeEdited) size.value = sequencePreview?.frame.state.grid ?? queued.size ?? sent.size ?? board.grid;
+      shape.value = sequencePreview ? sequencePreview.frame.state.tensorShape ?? 'square' : queued.shape ?? sent.shape ?? boardShape();
       dimensions.checked = dimensionsVisible;
     }
     function sendChanges() {
@@ -2915,7 +2895,7 @@
       showSizeError(false);
       syncFields();
     });
-    // The controls are created on first open, after the main host message handler is registered.
+    // The controls are created on first draw, after the main host message handler is registered.
     window.addEventListener('message', ({data}) => {
       if (data.type === 'state') {
         if ((sent.size === undefined || sent.size === board.grid) &&
@@ -2931,10 +2911,7 @@
       syncFields();
       sendChanges();
     });
-    return () => {
-      syncFields();
-      return size;
-    };
+    return syncFields;
   }
   const commandPanel = $('commandPanel');
   bindViewPopover($('boardCommands'), commandPanel, () =>
@@ -2946,11 +2923,7 @@
       $('popup').addEventListener('close', () => $('boardCommands').focus(), {once:true});
     } else $('boardCommands').focus();
   });
-  let prepareCanvasSettings;
-  bindViewPopover($('grid'), $('canvasSettings'), () => {
-    prepareCanvasSettings ??= createCanvasSettings($('canvasSettings'));
-    return prepareCanvasSettings();
-  });
+  let syncCanvasSettings;
   const zoomPercent = $('zoomPercent');
   // Equal steps on either side keep 100% at the midpoint of the track.
   const zoomLevels = [
@@ -3313,10 +3286,6 @@
     if (sequencePreview?.frame === frame && sequencePreview.step === step) return;
     closeSequenceForm(false);
     hideMenu();
-    if (firstPort) {
-      firstPort = null;
-      notice('');
-    }
     sequenceId = seq.id;
     setSequencePreview(step === seq.position && matchesStep(frame) ? undefined : {step, frame});
     renderSequences(true);
@@ -3325,7 +3294,7 @@
   function setSequencePreview(preview) {
     sequencePreview = preview;
     $('app').classList.toggle('sequence-preview', !!preview);
-    for (const id of ['insert','select','hand','undo','redo','undoToolbar','redoToolbar','grid','source','export','fitSelection']) {
+    for (const id of ['insert','select','hand','undo','redo','undoToolbar','redoToolbar','canvasSettings','source','export','fitSelection']) {
       $(id).inert = !!preview;
     }
     canvas.setAttribute('aria-label', preview ? 'Step preview canvas. Drag to pan.' : canvasLabel);
@@ -3399,9 +3368,6 @@
     sidebarOpen = sidebar.hidden;
     if (sidebarOpen && selectedIndex && !selection.size) {
       sidebarTab = 'properties';
-      indicesOpen = true;
-      const indices = inspector.querySelector('.index-fields');
-      if (indices) indices.open = true;
     }
     if (!sidebarOpen) {
       if (!origin) sidebarTab = inspector.hidden ? 'sequences' : 'properties';
@@ -3741,7 +3707,7 @@
     if (port && (key === 'enter' || key === ' ')) {
       e.preventDefault();
       e.stopPropagation();
-      editPort(port.dataset.portPlacement);
+      activateEndpoint(port.dataset.portPlacement, true);
       return;
     }
     const wireId = e.target.closest?.('[data-wire]')?.dataset.wire;
@@ -3759,7 +3725,7 @@
       const edge=edgeControl(e.target), indexPart=e.target.closest?.(indexPartSelector);
       if (edge || indexPart) {
         e.preventDefault(); e.stopPropagation();
-        if (edge) activateEdge(edge);
+        if (edge) activateEdge(edge, true);
         else editIndexPart(indexPart);
         return;
       }
@@ -3778,12 +3744,7 @@
         focusNode(node);
         return;
       }
-      if (firstPort) {
-        firstPort = null;
-        notice('Connection canceled.');
-        draw();
-        properties();
-      } else if (!sidebar.hidden) {
+      if (!sidebar.hidden) {
         toggleSidebar();
         return;
       } else selected([]);
@@ -3868,7 +3829,7 @@
       if (typeof m.filename === 'string') {
         const title = m.filename.replace(/\.board\.json$/i, '') || 'Untitled';
         $('boardTitle').textContent = title;
-        $('boardTitle').title = title;
+        $('boardCommands').title = title + ' — Board commands';
       }
       noteCache.clear();
       const active = document.activeElement;
@@ -3934,8 +3895,6 @@
         editSelectionAfter = undefined;
         post('selection', { ids: [...selection] });
       }
-      if (changed && firstPort && !board.nodes.some((n) => n.axes?.some((a) => a.id === firstPort)))
-        firstPort = null;
       properties();
       renderSequences();
       draw();
@@ -3951,7 +3910,6 @@
         }
       }
       if (insertedNote) editObject(insertedNote);
-      if (firstPort) notice('Choose a second open index to connect.');
       if (conflict) notice(conflict, true);
       if (sequenceRenameConflict) notice('The board changed while renaming. Reopen Rename to edit the latest version.',true);
       if (afterProperties.length) {
@@ -3962,7 +3920,7 @@
         clearTimeout(propertyTimer);
         propertyTimer = setTimeout(flushProperties, 450);
       }
-      for (const id of ['insert', 'grid', 'zoom', 'select', 'hand', 'sequence', 'export']) $(id).disabled = false;
+      for (const id of ['insert', 'zoom', 'select', 'hand', 'sequence', 'export']) $(id).disabled = false;
     } else if (m.type === 'error') {
       focusSequenceStep = undefined;
       closeSequencePopup(sequencePopup.contains(document.activeElement));
@@ -3981,7 +3939,7 @@
       propertyBatch = undefined;
       notice(m.invalid ? '' : m.message, true);
       if (m.invalid) {
-        for (const id of ['canvasSettings', 'zoomOptions']) $(id).hidePopover();
+        $('zoomOptions').hidePopover();
         sequenceRename?.finish(false,false);
         indexEdit?.finish(false);
         invalid = true;
@@ -3996,7 +3954,7 @@
         $('empty').hidden = true;
         drag = null;
         clearDragVisuals();
-        for (const id of ['insert', 'grid', 'zoom', 'select', 'hand', 'sequence', 'export']) $(id).disabled = true;
+        for (const id of ['insert', 'zoom', 'select', 'hand', 'sequence', 'export']) $(id).disabled = true;
       }
     } else if (m.type === 'agentView' && board) {
       const v=m.settings;

@@ -27,6 +27,7 @@ The editor works offline, including mathematical typesetting.
 | **Examples** | Start from a ready-made network or a worked circuit, such as a matrix product state or quantum teleportation. |
 | **Custom blocks** | Create, insert, edit, or remove reusable tensor shapes defined on this board. |
 
+The picker stays centered in the exposed canvas while you browse. Long lists scroll inside it.
 Type a name or abbreviation such as **Matrix** or **MPO** to search across collections.
 A custom definition travels with the board file. Remove its live and saved-step usages before deleting the definition.
 
@@ -34,9 +35,7 @@ A custom definition travels with the board file. Remove its live and saved-step 
 
 Objects store position, width and height in whole cells.
 Set a node to 3 × 5 cells and drag it across the canvas. All four edges stay aligned.
-Open **Canvas** to change the grid size, tensor shape, or dimension visibility.
-Canvas settings take effect as you change them.
-Click the zoom percentage for a live slider with a 100% midpoint, or to fit the board or selection.
+Open the zoom percentage menu for zoom, framing, grid size, tensor shape, and index dimension visibility.
 Use the arrow keys for one-cell moves, Shift + arrows for five cells, and **F** to fit the drawing.
 Use **Shift+F** to fit the selected objects and **F2** to edit the selected object.
 Drag across empty canvas to select an area; hold Shift to add another area.
@@ -48,7 +47,7 @@ Choose **Edit**, double-click the object, or press **F2** to edit it.
 An inspector opened for an edit closes when you deselect.
 Open **Inspect** to keep the sidebar available between selections.
 Press **Escape**, click **×**, or toggle **Inspect** to close it.
-Open **Geometry** in Properties for exact position and size fields.
+Geometry and Indices start expanded in Properties. Collapse either section to remember its state in this editor.
 On narrow screens, Properties opens as a bottom sheet.
 If opening Properties would obscure an otherwise fully visible diagram, the editor makes room for it.
 Closing Properties restores the earlier view unless you have navigated during editing.
@@ -56,7 +55,7 @@ Inspector fields preview valid edits as you type and commit them automatically.
 The Undo button and Ctrl/Cmd+Z both step through the board's edit history.
 Ctrl/Cmd+A selects board objects on the canvas and text inside an editing field.
 Copy, cut, paste and duplicate work on a selection of tensors with their internal connections.
-Wide toolbars include Undo and Redo. In narrow editors they move into **Board**, alongside export, board JSON, and shortcuts.
+Click the board name beside the logo for export, board JSON, and shortcuts. Undo and Redo appear just before Inspect when space permits and in the board menu on narrow screens.
 **Insert** and **Fit board** are directly reachable from the workspace.
 Before opening JSON from the canvas, TenSlate saves the current board.
 Discarding later changes in the JSON editor returns to that saved canvas.
@@ -64,6 +63,7 @@ SVG export preserves text source for Markdown and LaTeX.
 
 ## Draw indices on the canvas
 
+Click an existing index or its free end to select it. Drag the free end to another tensor to connect it.
 Select a tensor to reveal an insertion handle on each of its four edges.
 Click a handle for an open leg, or drag it onto another tensor to connect the two in one edit.
 If the selected edge already has an index, a click adds the new leg on a neighboring diagonal.
@@ -79,12 +79,12 @@ Drag farther out or hold Shift for 5° steps, or type an exact angle in the insp
 The reset icon returns a pinned anchor to Auto.
 Use **Cut bond** or Ctrl/Cmd+X to leave open legs, and **Delete index** or Delete to remove the selected wire and all its attached legs.
 Board edits save automatically, including agent changes, undo, and redo.
-**Show index dimensions** in the Canvas popover controls dimension labels.
+**Show index dimensions** in the zoom menu controls dimension labels.
 Open legs on a round tensor attach to its outline and end on a straight line along each side.
 The PEPS template uses horizontal and vertical lattice bonds and bottom-right physical legs.
 
 New ordinary tensors and MPS sites occupy two-by-two grid cells.
-In **Canvas settings**, choose **Square** or **Round** for ordinary tensors throughout a board.
+In the zoom menu, choose **Square** or **Round** for ordinary tensors throughout a board.
 The choice travels with the JSON and exported SVG; authored outlines and specialized symbols take precedence.
 Tensor symbols and leg count remain readable without color.
 The palette distinguishes sage state tensors, blue operators, jade isometries, plum unitaries, graphite COPY nodes and ochre spectra.

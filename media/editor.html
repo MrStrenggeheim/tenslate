@@ -3,7 +3,22 @@
     <svg class="brand" role="img" aria-label="TenSlate" viewBox="0 0 32 32" width="28" height="28">
       <path d="M9.000 14.366L27.667 9.014M4.333 22.986L23.000 17.634" fill="none" stroke="#11856F" stroke-width="4.667" stroke-linecap="round"/>
     </svg>
-    <span id="boardTitle" dir="auto">Untitled</span>
+    <button id="boardCommands" title="Board commands" aria-controls="commandPanel" aria-haspopup="dialog" aria-expanded="false" popovertarget="commandPanel"><span id="boardTitle" dir="auto">Untitled</span><span data-icon="down"></span></button>
+    <div id="commandPanel" class="view-popover" role="dialog" tabindex="-1" aria-label="Board commands" popover="auto">
+      <div class="board-history" role="group" aria-label="History">
+        <button id="undo" aria-label="Undo" title="Undo"><span data-icon="undo"></span>Undo</button>
+        <button id="redo" aria-label="Redo" title="Redo"><span data-icon="redo"></span>Redo</button>
+      </div>
+      <hr class="command-divider history-divider">
+      <div role="group" aria-label="Files">
+        <button id="export" title="Export SVG" aria-label="Export SVG" disabled><span data-icon="export"></span>Export SVG</button>
+        <button id="source" title="Open board JSON" aria-label="Open board JSON"><span data-icon="code"></span>Open board JSON</button>
+      </div>
+      <hr class="command-divider">
+      <div role="group" aria-label="Help">
+        <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><span data-icon="help"></span>Keyboard shortcuts</button>
+      </div>
+    </div>
     <button class="primary" id="insert" aria-label="Insert" title="Insert">
       <span data-icon="plus"></span><span class="insert-label">Insert</span>
     </button>
@@ -16,27 +31,6 @@
         <button class="square" id="redoToolbar" aria-label="Redo" title="Redo"><span data-icon="redo"></span></button>
       </div>
       <button id="sequence" title="Inspect board" aria-label="Inspect board" aria-controls="sidebar" aria-expanded="false" disabled><span data-icon="sequence"></span><span class="wide">Inspect</span></button>
-      <button id="grid" title="Canvas settings" aria-label="Canvas settings" aria-haspopup="dialog"
-        aria-expanded="false" aria-controls="canvasSettings" popovertarget="canvasSettings" disabled>
-        <span data-icon="grid"></span><span class="wide">Canvas</span><span id="gridValue">24 px</span>
-      </button>
-      <button id="boardCommands" aria-label="Board commands" title="Board commands" aria-controls="commandPanel" aria-haspopup="dialog" aria-expanded="false" popovertarget="commandPanel">Board<span data-icon="down"></span></button>
-      <div id="commandPanel" class="view-popover" role="dialog" tabindex="-1" aria-label="Board commands" popover="auto">
-        <div class="board-history" role="group" aria-label="History">
-          <button id="undo" aria-label="Undo" title="Undo"><span data-icon="undo"></span>Undo</button>
-          <button id="redo" aria-label="Redo" title="Redo"><span data-icon="redo"></span>Redo</button>
-        </div>
-        <hr class="command-divider history-divider">
-        <div role="group" aria-label="Files">
-          <button id="export" title="Export SVG" aria-label="Export SVG" disabled><span data-icon="export"></span>Export SVG</button>
-          <button id="source" title="Open board JSON" aria-label="Open board JSON"><span data-icon="code"></span>Open board JSON</button>
-        </div>
-        <hr class="command-divider">
-        <div role="group" aria-label="Help">
-          <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><span data-icon="help"></span>Keyboard shortcuts</button>
-        </div>
-      </div>
-      <div id="canvasSettings" class="view-popover" popover="auto" role="dialog" aria-label="Canvas settings"></div>
     </div>
   </header>
   <main>
@@ -89,6 +83,7 @@
             <button id="fitBoard" type="button">Fit board</button>
             <button id="fitSelection" type="button">Fit selection</button>
           </div>
+          <div id="canvasSettings" role="group" aria-label="Canvas settings"></div>
         </div>
         <span class="divider"></span>
         <button class="square" id="fit" title="Fit board (F)" aria-label="Fit board">

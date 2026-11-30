@@ -56,10 +56,14 @@ for (const viewport of [{width:360,height:640}, {width:680,height:560}]) {
     await open.press('Enter');
     await expect(dialog.getByRole('tab')).toHaveText(['Components','Examples','Custom blocks']);
     await expect(tab(dialog,'Components')).toHaveAttribute('aria-selected','true');
+    const initialBox = await dialog.boundingBox();
+    const canvasBox = await page.locator('#canvas').boundingBox();
+    assert.ok(Math.abs(2 * initialBox.x + initialBox.width - 2 * canvasBox.x - canvasBox.width) < 2);
+    assert.ok(Math.abs(2 * initialBox.y + initialBox.height - 2 * canvasBox.y - canvasBox.height) < 2);
     await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
     const choices = dialog.locator('.insert-grid').getByRole('button');
     await expect(choices).toHaveText(['Tensor','Note','Plot from data','Code reference','Quantum circuit']);
-    await expectFit(dialog);
+    await expect(dialog).toBeInViewport({ratio:1});
     const tensor = button(dialog,'Tensor');
     await tensor.press('Enter');
     await expect(button(dialog,'General tensor')).toBeFocused();
@@ -67,19 +71,19 @@ for (const viewport of [{width:360,height:640}, {width:680,height:560}]) {
     await expect(dialog.locator('.insert-grid:visible')).toHaveCount(1);
     await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
     for (const name of ['Matrix','Scalar','Unitary']) await expect(button(dialog,name)).toBeVisible();
-    await expectFit(dialog);
+    assert.deepEqual(await dialog.boundingBox(), initialBox);
     await button(dialog,'Back to components').press('Enter');
     await expect(tensor).toBeFocused();
     await tab(dialog,'Components').press('ArrowRight');
     await expect(tab(dialog,'Examples')).toHaveAttribute('aria-selected','true');
     await expect(button(dialog,'Quantum teleportation')).toBeVisible();
     await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
-    await expectFit(dialog);
+    assert.deepEqual(await dialog.boundingBox(), initialBox);
     await tab(dialog,'Examples').press('ArrowRight');
     await expect(tab(dialog,'Custom blocks')).toHaveAttribute('aria-selected','true');
     await expect(button(dialog,'Edit Matrix probe')).toBeVisible();
     await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
-    await expectFit(dialog);
+    assert.deepEqual(await dialog.boundingBox(), initialBox);
     await button(dialog,'New custom block').press('Enter');
     const form = page.getByRole('dialog',{name:'New custom block'});
     await expectFit(form);
@@ -90,6 +94,48 @@ for (const viewport of [{width:360,height:640}, {width:680,height:560}]) {
     assert.deepEqual(operations, []);
   });
 }
+
+test('Insert follows the exposed canvas while long collections scroll inside the picker', async t => {
+  const blocks = Array.from({length:24}, (_, i) => ({
+    op:'defineNotation', notation:{...projector, id:'probe-' + i, label:'Probe ' + i}
+  }));
+  const {page} = await openEditor(t, apply(createBoard(), blocks), {width:900,height:640});
+  const sidebar = page.locator('#sidebar');
+  if (!await sidebar.isVisible()) await page.locator('#sequence').click();
+  await page.locator('#insert').click();
+  const dialog = catalog(page);
+  await tab(dialog,'Custom blocks').click();
+  for (const viewport of [{width:900,height:640}, {width:320,height:640}]) {
+    await page.setViewportSize(viewport);
+    const canvas = await page.locator('#canvas').boundingBox();
+    const drawer = await sidebar.boundingBox();
+    const right = viewport.width === 900 ? drawer.x : canvas.x + canvas.width;
+    const bottom = viewport.width === 900 ? canvas.y + canvas.height : drawer.y;
+    await expect.poll(async () => {
+      const box = await dialog.boundingBox();
+      return Math.max(Math.abs(2 * box.x + box.width - canvas.x - right),
+        Math.abs(2 * box.y + box.height - canvas.y - bottom));
+    }).toBeLessThan(2);
+    const bounds = await dialog.boundingBox();
+    assert.ok(bounds.x >= canvas.x && bounds.y >= canvas.y);
+    const search = dialog.getByRole('searchbox');
+    const searchBox = await search.boundingBox();
+    await button(dialog,'New custom block').scrollIntoViewIfNeeded();
+    await expect(button(dialog,'New custom block')).toBeInViewport({ratio:1});
+    assert.ok(await dialog.locator('.catalog-results').evaluate(el => el.scrollTop > 0));
+    assert.deepEqual(await search.boundingBox(), searchBox);
+    await search.fill('absent');
+    await expect(dialog.getByRole('status')).toBeVisible();
+    assert.deepEqual(await dialog.boundingBox(), bounds);
+    await search.fill('');
+  }
+  await page.setViewportSize({width:320,height:360});
+  const end = button(dialog,'New custom block');
+  await end.scrollIntoViewIfNeeded();
+  await expect(end).toBeInViewport({ratio:1});
+  await end.press('Enter');
+  await expect(page.getByRole('dialog',{name:'New custom block'})).toBeVisible();
+});
 
 test('one query finds a tensor variant, network example and board-local block', async t => {
   const board = apply(createBoard(), [{op:'defineNotation', notation:projector}]);

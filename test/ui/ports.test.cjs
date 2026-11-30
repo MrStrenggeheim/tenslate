@@ -87,15 +87,18 @@ test('select a wire, drag a port, pin it by keyboard, and restore Auto', async t
   await expect(angle).toHaveValue('195');
   assert.ok(exportSvg(board).includes('d="'+await bond.getAttribute('d')+'"'));
 
+  const peerAxis = board.nodes[1].axes[0].id;
+  const peer = page.locator('[data-port-placement="'+peerAxis+'"]');
+  await peer.click();
+  await expect(page.locator('.index-row[data-axis="'+peerAxis+'"]')).toHaveAttribute('aria-current','true');
+  await peer.press('Enter');
+  await expect(page.locator('.index-row[data-axis="'+peerAxis+'"] [data-index-control="angle"]')).toBeFocused();
   for (const width of [320,640,1280]) {
     await page.setViewportSize({width,height:640});
     await handle.focus();
     await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog',{name:/Port placement/});
-    await expect(dialog).toBeVisible();
-    const bounds = await dialog.boundingBox();
-    assert.ok(bounds.x >= 0 && bounds.x+bounds.width <= width+1);
-    await page.keyboard.press('Escape');
+    await expect(angle).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   }
   await angle.fill('115');
   await angle.press('Enter');
