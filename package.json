@@ -1,9 +1,9 @@
 {
   "name": "axonquill",
-  "displayName": "Axonquill — Scientific Whiteboard",
+  "displayName": "TenSlate — Scientific Whiteboard",
   "description": "Draw tensor networks, contract indices, and connect equations and experiment results on a grid-aligned research board.",
   "publisher": "FlorianHunecke",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "license": "PolyForm-Noncommercial-1.0.0",
   "icon": "assets/icon.png",
   "galleryBanner": {
@@ -30,21 +30,28 @@
     "workspace"
   ],
   "contributes": {
+    "iconThemes": [
+      {
+        "id": "axonquill-boards",
+        "label": "Seti + TenSlate",
+        "path": "./assets/boards-icon-theme.json"
+      }
+    ],
     "configuration": {
-      "title": "Axonquill",
+      "title": "TenSlate",
       "properties": {
         "axonquill.claude.autoConnect": {
           "type": "boolean",
           "default": true,
           "scope": "machine",
-          "description": "Automatically register the local Axonquill MCP server with Claude Code for trusted workspace folders."
+          "description": "Automatically register the local TenSlate MCP server with Claude Code for trusted workspace folders."
         }
       }
     },
     "customEditors": [
       {
         "viewType": "axonquill.board",
-        "displayName": "Axonquill",
+        "displayName": "TenSlate",
         "selector": [
           {
             "filenamePattern": "*.board.json"
@@ -57,38 +64,38 @@
       {
         "command": "axonquill.connectClaude",
         "title": "Connect Claude Code",
-        "category": "Axonquill"
+        "category": "TenSlate"
       },
       {
         "command": "axonquill.newBoard",
         "title": "New Scientific Board",
-        "category": "Axonquill"
+        "category": "TenSlate"
       },
       {
         "command": "axonquill.openBoard",
         "title": "Open Board",
-        "category": "Axonquill"
+        "category": "TenSlate"
       },
       {
         "command": "axonquill.openJson",
         "title": "Open Board JSON",
-        "category": "Axonquill"
+        "category": "TenSlate"
       },
       {
         "command": "axonquill.openExample",
         "title": "Create Board from Example",
-        "category": "Axonquill"
+        "category": "TenSlate"
       },
       {
         "command": "axonquill.exportSvg",
         "title": "Export Board as SVG",
-        "category": "Axonquill"
+        "category": "TenSlate"
       }
     ],
     "mcpServerDefinitionProviders": [
       {
         "id": "axonquill.tools",
-        "label": "Axonquill"
+        "label": "TenSlate"
       }
     ],
     "menus": {
@@ -122,7 +129,7 @@
     "test:host": "node test/integration/run.cjs",
     "test:native": "node test/integration/native-mcp.cjs",
     "test:ui": "node --test --test-concurrency=1 test/ui/*.test.cjs",
-    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository --out artifacts/",
+    "package": "npm run build && node scripts/package.js",
     "preview:insert": "node scripts/preview-insert.cjs",
     "test:catalog": "node --test --test-concurrency=1 test/ui/insert-catalog.test.cjs test/ui/insert-and-transform.test.cjs"
   },
@@ -138,6 +145,8 @@
     "circuit-model.js",
     "assets/icon.png",
     "assets/mark.svg",
+    "assets/boards-icon-theme.json",
+    "assets/seti/**",
     "schema/**",
     "media/**",
     "vendor/**",

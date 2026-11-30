@@ -1,16 +1,21 @@
-# Axonquill
+# TenSlate
 
 Draw a tensor network, change its representation, and keep the equation, source code and experiment results beside it in VS Code.
 Each board lives in a `*.board.json` file in your research repository.
+TenSlate is the new display name for AxonQuill.
+Existing installations receive updates under `FlorianHunecke.axonquill`.
+Board schema version 1, the `axonquill.board` editor, `axonquill.*` commands and settings, and the `axonquill-boards` icon theme ID retain their identifiers.
+Choose **Seti + TenSlate** in VS Code’s **Preferences: File Icon Theme** to show the board mark in Explorer.
+The bundled `docs/file-icons.md` describes theme setup.
 
 ## Try a contraction
 
-1. Run **Axonquill: Open Example Board** from the Command Palette and save a copy in your workspace.
+1. Run **TenSlate: Create Board from Example** from the Command Palette and save a copy in your workspace.
 2. Select **W**, then Shift-click **A** to select both tensors.
 3. Choose **Contract** from the selection actions. The shared four-dimensional bond disappears. The physical and state indices remain.
 4. Undo to recover the original network and its layout.
 
-Run **Axonquill: New Scientific Board** to start from an empty canvas.
+Run **TenSlate: New Scientific Board** to start from an empty canvas.
 Open **Insert**, press **I**, or right-click an empty spot on the canvas to add something there.
 The editor works offline, including mathematical typesetting.
 
@@ -36,10 +41,11 @@ Use the arrow keys for one-cell moves, Shift + arrows for five cells, and **F** 
 Use **Shift+F** to fit the selected objects and **F2** to edit the selected object.
 Drag across empty canvas to select an area; hold Shift to add another area.
 Right-click a tensor, a selection or an index for its actions.
-The selection controls show the primary action and a menu of further actions.
+Select an object to see its actions beside **Insert**.
 Select multiple objects to align them or distribute their spacing in whole grid cells.
-A click selects an object while keeping the diagram visible.
-Use the labeled edit action, double-click, or press **F2** to edit it.
+A click selects an object. An open inspector follows the selection and stays open when you deselect.
+Choose **Edit**, double-click the object, or press **F2** to edit it.
+Close the inspector with its close button or **Inspect**.
 Open **Geometry** in Properties for exact position and size fields.
 On narrow screens, Properties opens as a bottom sheet.
 If opening Properties would obscure an otherwise fully visible diagram, the editor makes room for it.
@@ -48,9 +54,9 @@ Inspector fields preview valid edits as you type and commit them automatically.
 The Undo button and Ctrl/Cmd+Z both step through the board's edit history.
 Ctrl/Cmd+A selects board objects on the canvas and text inside an editing field.
 Copy, cut, paste and duplicate work on a selection of tensors with their internal connections.
-Open the **Board** menu for Undo, Redo, SVG export, board JSON, and keyboard shortcuts.
+Wide toolbars include Undo and Redo. In narrow editors they move into **Board**, alongside export, board JSON, and shortcuts.
 **Insert** and **Fit board** are directly reachable from the workspace.
-Before opening JSON from the canvas, Axonquill saves the current board.
+Before opening JSON from the canvas, TenSlate saves the current board.
 Discarding later changes in the JSON editor returns to that saved canvas.
 SVG export preserves text source for Markdown and LaTeX.
 
@@ -60,7 +66,9 @@ Select a tensor to reveal an insertion handle on each of its four edges.
 Click a handle for an open leg, or drag it onto another tensor to connect the two in one edit.
 If the selected edge already has an index, a click adds the new leg on a neighboring diagonal.
 Drop on an existing open tip to use that leg, or drop on the tensor to add a new axis.
-Click a dimension beside a wire to change it, including symbolic sizes such as `χ`.
+Double-click the index label beside a wire to rename it, or double-click its dimension to change its size.
+Select an unnamed bond to reveal **Add label**. Labels can name a quantity such as `k`, while dimensions can be numeric or symbolic, such as `χ`.
+The stable index ID keeps the same tensors connected when its label changes.
 Target a wire to work with its index. Open **Indices** when editing individual connections in Properties.
 Select or focus an index row to highlight its wire on the canvas.
 Edit the index label, dimension, or angle in the row, or use its Connect, Disconnect, and Delete controls.
@@ -103,7 +111,7 @@ Existing equation cards continue to render their original LaTeX source.
 
 Open the inspector and choose **Sequences** to review saved history.
 History starts collapsed on first visit. The editor remembers your explicit panel choice.
-Use **New** to capture the starting canvas, or choose a saved sequence from the dropdown.
+Choose **New**, type a name in the sequence picker, and press Enter to capture the starting canvas. Escape cancels.
 Open the **⋯** menu beside the sequence picker to rename, duplicate, or delete the selected sequence.
 Rename the sequence in the picker row, or rename an individual step in its row.
 Select a step or use **Previous** and **Next** to preview saved snapshots without changing the board file.
@@ -116,8 +124,8 @@ When a board object is selected, switch between **Sequences** and **Properties**
 ## Use an existing project
 
 Open a board on its own or open the research folder in VS Code.
-Use **Axonquill: Open Board** in the Command Palette to open an existing `*.board.json` file.
-Use **Axonquill: Create Board from Example** to save an editable copy of the worked example.
+Use **TenSlate: Open Board** in the Command Palette to open an existing `*.board.json` file.
+Use **TenSlate: Create Board from Example** to save an editable copy of the worked example.
 Pick a file when inserting a code reference or a plot, including when no folder is open.
 Code references open the file beside the board and can jump to a symbol or line.
 Plots import numeric columns from CSV or JSON and save a snapshot in the board.
@@ -130,15 +138,16 @@ The researcher or coding agent runs the experiment using the project's own comma
 ## Work with an agent
 
 Open a trusted workspace containing your research project.
-Axonquill automatically registers its private MCP server for native Claude Code.
-Start Claude in that project and check `/mcp`.
+TenSlate automatically registers its private MCP server for native Claude Code with local project scope.
+Start Claude in that project and look for `axonquill` in `/mcp`.
+The bundled `docs/mcp-bridge.md` describes registration and discovery.
 Reconnect MCP or start a new Claude session if it was already running during setup.
 Run Claude Code on the same machine and operating-system account as the VS Code workspace extension host.
 For Remote SSH, that means running Claude on the remote host.
 If two VS Code windows have the same project open, close the duplicate so the agent can identify the correct editor.
-To disconnect, disable **Axonquill › Claude: Auto Connect**, then run `claude mcp remove --scope local axonquill` from the project.
+To disconnect, disable **TenSlate › Claude: Auto Connect**, then run `claude mcp remove --scope local axonquill` from the project.
 
-For **VS Code chat**, start Axonquill through **MCP: List Servers**.
+For **VS Code chat**, start TenSlate through **MCP: List Servers**.
 Use `get_board`, `get_selection`, or `get_sequences` to inspect the live board.
 Use `describe_operations` to discover the arguments for steps, indices, tensor transformations, and other board edits.
 Read the board first, then send its URI and revision with a batch of semantic operations.
@@ -160,11 +169,11 @@ The JSON Schema in `schema/board.schema.json` supplies completions when editing 
 Use Node.js 22.12+ or 24 and VS Code 1.102 or newer.
 Run `npm ci`, `npm run build` and `npm test`, then press **F5** to start an Extension Development Host.
 Run `npm run test:host` for desktop integration tests, using `xvfb-run -a` on headless Linux.
-Run `npm run package` to create an installable VSIX under `artifacts/`.
+Run `npm run package` to create `artifacts/TenSlate-<version>.vsix`.
 With a desktop VS Code executable and Claude CLI available, set `VSCODE_EXECUTABLE` and run `npm run test:native` to check native MCP discovery and live editing.
 
 ## License
 
-Axonquill uses the PolyForm Noncommercial License 1.0.0.
+TenSlate uses the PolyForm Noncommercial License 1.0.0.
 Redistributors must carry Florian Hunecke's attribution notice and the license terms or their URL.
 Bundled third-party components have their own licenses.

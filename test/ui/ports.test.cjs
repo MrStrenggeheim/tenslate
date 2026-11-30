@@ -108,7 +108,8 @@ test('select a wire, drag a port, pin it by keyboard, and restore Auto', async t
   await name.fill('virtual');
   await name.press('Enter');
   await expect.poll(() => board.indices[0].label).toBe('virtual');
-  await expect(page.locator('[data-dimension] text')).toHaveText('virtual · 2');
+  await expect(page.locator('[data-index-label] text')).toHaveText('virtual');
+  await expect(page.locator('[data-dimension] text')).toHaveText('2');
   await row.getByRole('button',{name:'Disconnect Index 1 from B'}).click();
   await expect.poll(() => board.output.length).toBe(2);
   const connect = row.getByRole('button',{name:'Connect Index 1',exact:true});

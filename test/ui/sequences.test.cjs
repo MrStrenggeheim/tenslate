@@ -19,13 +19,14 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   const file = path.join(directory,'board.json');
   let board = createBoard(), revision = 1;
   let viewState = {};
+  let sendState = true;
   const history = [], writes = [], requests = [];
   const state = () => page.evaluate(m => window.postMessage(m,'*'),{type:'state',board,revision});
   const update = async next => {
     board = next;
     revision++;
     await fs.writeFile(file,JSON.stringify(board));
-    await state();
+    if (sendState) await state();
   };
   await fs.writeFile(file,JSON.stringify(board));
   await page.exposeFunction('send',async m => {
@@ -60,10 +61,43 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await button(page,'Inspect board').click();
   await expect(button(panel,'Previous')).toBeHidden();
   await expect(sequenceActions).toBeHidden();
-  await button(panel,'New').click();
-  await panel.getByLabel('Sequence name').fill('Contraction');
-  await button(panel,'Create sequence').press('Enter');
-  await expect(panel.getByRole('combobox')).toHaveValue(/s-/);
+  await t.test('New validates, cancels and submits in the picker row', async () => {
+    const trigger = button(panel,'New');
+    const row = panel.locator('.sequence-tools:has(#sequenceChoice)');
+    const input = row.getByRole('textbox',{name:'Sequence name'});
+    for (const width of [320,1024]) {
+      await page.setViewportSize({width,height:680});
+      const before = await layout();
+      await trigger.press('Enter');
+      await expect(input).toBeFocused();
+      await expect(choice).toBeHidden();
+      await expect(panel.locator('#sequenceForm')).toBeHidden();
+      await expect(row.getByRole('button',{name:'Cancel'})).toBeInViewport();
+      assert.deepEqual(await layout(),before);
+      await input.fill(' ');
+      await input.press('Enter');
+      await expect(input).toHaveAttribute('aria-invalid','true');
+      await input.fill('Discard');
+      await input.press('Escape');
+      await expect(trigger).toBeFocused();
+      await expect(choice).toBeVisible();
+      assert.deepEqual(writes,[]);
+    }
+    await trigger.click();
+    await input.fill('  Contraction  ');
+    sendState = false;
+    await input.press('Enter');
+    await expect.poll(() => writes.length).toBe(1);
+    await expect(trigger).toBeFocused();
+    await expect(choice).toBeDisabled();
+    await trigger.press('Enter');
+    await expect(input).toBeHidden();
+    sendState = true;
+    await state();
+    await expect(choice.locator('option:checked')).toHaveText('Contraction');
+    await expect(trigger).toBeFocused();
+    assert.equal(writes.length,1);
+  });
   await expect(button(panel,'1. Start')).toHaveAttribute('aria-current','step');
   const initialRail = await page.locator('#sidebar').boundingBox();
   const stage = await page.locator('#stage').boundingBox();
@@ -117,7 +151,6 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   assert.deepEqual(writes.at(-1),[{op:'seekSequence',id:board.sequences[0].id,step:1}]);
   assert.equal(board.grid,24);
   assert.equal(JSON.parse(await fs.readFile(file,'utf8')).sequences[0].position,1);
-  await button(page,'Board commands').click();
   await button(page,'Undo').click();
   await expect(button(panel,'1. Before')).toHaveAttribute('aria-current','step');
   assert.equal(await fs.readFile(file,'utf8'),beforePreview);
@@ -298,8 +331,7 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await expect(inspector).toContainText('Select one canvas object or index');
   await page.evaluate(() => window.postMessage({type:'agentSelection',ids:['preview-note']},'*'));
   await expect(page.locator('[data-node="preview-note"]')).toHaveAttribute('aria-pressed','true');
-  await expect(inspector).toBeHidden();
-  await button(page,'Inspect board').press('Enter');
+  await expect(inspector).toBeVisible();
   await expect(inspector.getByLabel('Label')).toHaveValue('Before only');
   await inspector.locator('summary').click();
   await inspector.evaluate(el => { el.scrollTop = 100; });

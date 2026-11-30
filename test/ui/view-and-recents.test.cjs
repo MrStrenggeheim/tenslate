@@ -99,7 +99,7 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
   await expect(canvas).toHaveClass(/hide-dimensions/);
   assert.equal((await editor.view()).dimensionsVisible, false);
   assert.deepEqual(editor.operations(), []);
-  await page.locator('#filename').click();
+  await page.locator('header .brand').click();
   await expect(panel).toBeHidden();
   await editor.reload(await editor.view());
 
@@ -166,6 +166,10 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
   const percent = panel.getByRole('slider', {name:'Zoom percentage'});
   const fitSelection = panel.getByRole('button', {name:'Fit selection'});
   const boardFit = (await editor.view()).camera.z;
+  const fit = page.locator('#fit');
+  await expect(fit).toHaveAccessibleName('Fit board');
+  await expect(fit).toHaveText('');
+  await expect(fit.locator('svg')).toBeVisible();
 
   for (const width of [320, 680, 1120]) {
     await page.setViewportSize({width,height:560});
@@ -260,12 +264,22 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
     assert.equal(drawerBounds.x + drawerBounds.width, stage.right);
     assert.equal(drawerBounds.y + drawerBounds.height, stage.bottom);
     await expect(properties).toHaveAttribute('aria-pressed', 'true');
+    await drawer.getByRole('textbox',{name:'Label',exact:true}).press('Escape');
+    await expect(drawer).toBeVisible();
     await canvas.press('Escape');
-    await expect(drawer).toBeHidden();
+    await expect(drawer).toBeVisible();
+    await expect(node).toHaveAttribute('aria-pressed','false');
+    await expect(drawer).toContainText('Select one canvas object or index');
     assert.deepEqual(await view(), initialView);
 
     await node.press('Enter');
+    await expect(drawer.getByRole('textbox',{name:'Label',exact:true})).toBeVisible();
+    await canvas.click({position:{x:1,y:1}});
+    await expect(node).toHaveAttribute('aria-pressed','false');
+    await expect(drawer).toBeVisible();
+    await toggle.press('Enter');
     await expect(drawer).toBeHidden();
+    await node.press('Enter');
     await node.press('F2');
     await expect(drawer).toBeVisible();
     assert.deepEqual(await view(), initialView);
@@ -558,10 +572,50 @@ test('a new parallel bond keeps the original bond and its Auto angles in place',
   await expect(bond).not.toHaveAttribute('d',initial);
 });
 
+test('The header leaves the filename to the editor tab and moves history at 660 px', async t => {
+  const board = createBoard();
+  const editor = await openEditor(t,board);
+  const {page} = editor;
+  const header = page.locator('header');
+  const trigger = header.getByRole('button',{name:'Board commands'});
+  const panel = page.getByRole('dialog',{name:'Board commands'});
+  await expect(header.getByRole('img',{name:'TenSlate',exact:true})).toBeVisible();
+  await expect(header).not.toContainText('Test board');
+
+  for (const width of [661,660,1120]) {
+    const compact = width <= 660;
+    await page.setViewportSize({width,height:560});
+    const toolbar = header.getByRole('group',{name:'History',exact:true});
+    if (!compact) {
+      for (const name of ['Undo','Redo']) {
+        const button = toolbar.getByRole('button',{name,exact:true});
+        await expect(button).toHaveText('');
+        await expect(button.locator('svg')).toBeVisible();
+        await button.press('Enter');
+        await editor.take(name.toLowerCase());
+      }
+    } else {
+      await expect(toolbar).toBeHidden();
+    }
+    await trigger.press('Enter');
+    const first = panel.getByRole('button',{name:compact ? 'Undo' : 'Export SVG',exact:true});
+    await expect(first).toBeFocused();
+    const order = await panel.locator('button:visible, hr:visible').evaluateAll(items =>
+      items.map(el => el.tagName === 'HR' ? 'separator' : el.getAttribute('aria-label')));
+    assert.deepEqual(order,[
+      ...(compact ? ['Undo','Redo','separator'] : []),
+      'Export SVG','Open board JSON','separator','Keyboard shortcuts',
+    ]);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+});
+
 test('Board commands work from the keyboard and invalid JSON can be repaired', async t => {
   const editor = await openEditor(t,createBoard());
   const {page} = editor;
   const trigger = page.getByRole('button',{name:'Board commands'});
+  await page.setViewportSize({width:660,height:560});
   await trigger.press('Enter');
   await expect(page.locator('#undo')).toBeFocused();
   for (const id of ['redo','export','source','help']) {
@@ -614,10 +668,12 @@ test('Tensor selection preserves the whole contraction study and editing keeps i
     await expect(page.locator('#sidebar')).toBeHidden();
     assert.deepEqual(await chart.boundingBox(),chartBounds);
     await expect(page.locator('#world')).toHaveAttribute('transform',original);
-    await expect(page.locator('#selectionTools').getByRole('button')).toHaveCount(2);
-    const tools = await page.locator('#selectionTools').boundingBox();
-    const zoom = await page.locator('#zoomtools').boundingBox();
-    assert.ok(tools.y + tools.height <= zoom.y);
+    const header = page.locator('header');
+    const selection = header.locator('#selectionTools');
+    await expect(selection.getByRole('button',{name:'More selection actions'})).toBeVisible();
+    const insert = await header.locator('#insert').boundingBox();
+    const tools = await selection.boundingBox();
+    assert.ok(tools.x >= insert.x + insert.width && tools.x + tools.width <= width);
     await page.getByRole('button',{name:'Edit properties'}).press('Enter');
     await expect(page.getByRole('textbox',{name:'Label',exact:true})).toBeFocused();
     await expect(page.locator('.index-fields')).toHaveJSProperty('open',false);
@@ -638,6 +694,31 @@ test('Tensor selection preserves the whole contraction study and editing keeps i
     await page.locator('#closeSidebar').press('Enter');
     await expect(page.locator('#world')).toHaveAttribute('transform',original);
   }
+});
+
+test('Narrowing the header moves tensor actions into More without duplicating them', async t => {
+  const {page} = await openEditor(t,require('../../examples/contraction.board.json'));
+  await page.setViewportSize({width:1280,height:640});
+  await page.locator('[data-node="basis"]').click();
+  const tools = page.locator('header #selectionTools');
+  const more = tools.getByRole('button',{name:'More selection actions'});
+  const labels = () => tools.locator('[data-selection-action]:visible').evaluateAll(buttons =>
+    buttons.map(button => button.getAttribute('aria-label')));
+  const wide = await labels();
+  assert.ok(wide.includes('Add index') && wide.includes('Split'));
+  await page.setViewportSize({width:320,height:640});
+  await expect.poll(labels).not.toEqual(wide);
+  const narrow = await labels();
+  assert.ok(narrow.includes('Edit properties'));
+  await more.press('Enter');
+  const menu = page.getByRole('menu');
+  for (const name of wide) {
+    await expect(menu.getByRole('menuitem',{name,exact:true})).toHaveCount(narrow.includes(name) ? 0 : 1);
+  }
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await page.setViewportSize({width:1280,height:640});
+  await expect.poll(labels).toEqual(wide);
 });
 
 test('closing properties keeps a manual pan and opening properties preserves a clipped board', async t => {

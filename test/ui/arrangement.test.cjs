@@ -69,9 +69,8 @@ test('the shared menu arranges mixed objects with keyboard and pointer, one edit
   assert.deepEqual(board.nodes.map(n => n.x),[1,5,10]);
 
   await page.setViewportSize({width:320,height:470});
-  const toolbarMenu = page.locator('#selectionMenu');
-  await toolbarMenu.click();
-  await openArrangement();
+  const arrange = page.locator('header').getByRole('button',{name:'Align & Distribute'});
+  await arrange.click();
   const bounds = await menu.boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320);
   assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 470);
@@ -79,14 +78,12 @@ test('the shared menu arranges mixed objects with keyboard and pointer, one edit
   await expect.poll(() => edits.length).toBe(2);
   assert.deepEqual(edits[1],[{op:'align',ids,axis:'y',anchor:'start'}]);
   assert.deepEqual(board.nodes.map(n => n.y),[2,2,2]);
-  await expect(toolbarMenu).toBeFocused();
-  await toolbarMenu.click();
-  await openArrangement();
+  await expect(arrange).toBeFocused();
+  await arrange.click();
   await menu.getByRole('menuitem',{name:'Align top',exact:true}).click();
   const notice = page.locator('#notice');
   await expect(notice).toHaveText('Objects are already aligned.');
-  await toolbarMenu.click();
-  await openArrangement();
+  await arrange.click();
   await menu.getByRole('menuitem',{name:'Distribute vertically',exact:true}).click();
   await expect(notice).toHaveText('There is not enough space between the outer objects to distribute without overlap.');
   assert.equal(edits.length,2);

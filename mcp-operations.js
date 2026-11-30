@@ -87,7 +87,7 @@ const canvas = [
     from:endpoint,to:endpoint,reuseOpen:z.boolean().optional(),attachment:z.literal('center').optional()}),
   op('setPort','Pin an axis by angle or by side and slot. Pass null to restore Auto.',{axis:id,port:port.nullable()}),
   op('setDimension','Change an index dimension shared by every occurrence.',{index:id,dim,expected:dim.optional()}),
-  op('setIndexLabel','Name an index without changing its identity. Pass blank text to clear the label.',{index:id,label:text}),
+  op('setIndexLabel','Name an index without changing its identity. Pass blank text to clear the label.',{index:id,label:text,expected:text.optional().describe('Previous label, or an empty string for an unnamed index.')}),
   op('delete','Remove selected objects and expose surviving boundary indices.',{ids:ids.min(1)}),
   op('clone','Duplicate an independent selection with fresh IDs.',{ids:ids.min(1),...offset}),
   op('paste','Insert a graph fragment returned by copy_selection.',{fragment,...offset}),

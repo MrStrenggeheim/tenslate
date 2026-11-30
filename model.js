@@ -69,7 +69,7 @@ function validatePolygon(points) {
 }
 
 function validateCore(board) {
-  assert(record(board) && board.schemaVersion === 1, 'Use an Axonquill board with schemaVersion 1.');
+  assert(record(board) && board.schemaVersion === 1, 'Use a TenSlate board with schemaVersion 1.');
   assert(Number.isInteger(board.grid) && board.grid >= 8 && board.grid <= 128, 'Grid size must be an integer from 8 to 128 pixels.');
   assert(board.tensorShape === undefined || ['square','round'].includes(board.tensorShape), 'Choose square or round tensor outlines.');
   for (const key of ['nodes', 'indices', 'output', 'notations']) assert(Array.isArray(board[key]), key + ' must be an array.');
@@ -680,6 +680,7 @@ function run(board, op) {
     }
     case 'setIndexLabel': {
       const index = find(board.indices,op.index,'index');
+      assert(op.expected === undefined || (index.label ?? '') === op.expected,'The index label changed. Edit its current value.');
       assert(typeof op.label === 'string','An index label must be text.');
       if (op.label.trim()) index.label = op.label.trim();
       else delete index.label;

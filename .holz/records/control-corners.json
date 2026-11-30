@@ -1,0 +1,10 @@
+{
+  "id": "control-corners",
+  "type": "style",
+  "title": "Control corners and dividers",
+  "file": "media/editor.css",
+  "body": "Use the shared 6 px control radius for buttons and fields, including selected tabs and Insert. Nest controls inside a dock with an outer radius equal to the control radius plus the inset and border. Use independent separators between Board command groups.",
+  "links": [
+    "board-workspace"
+  ]
+}

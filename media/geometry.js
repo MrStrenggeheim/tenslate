@@ -527,10 +527,13 @@ function routeIndex(ends, grid, retained, attachment) {
   return {paths,junction,openEnd,label,anchors,extent};
 }
 
+function displayIndexLabel(id, open, label) {
+  return label || (open && !/^i-[0-9a-f]{8}-/i.test(id) ? id : '');
+}
+
 function dimensionText(id, dim, open, label) {
-  if (label) return label + ' · ' + dim;
-  const named = open && !/^i-[0-9a-f]{8}-/i.test(id);
-  return named ? id + ' · ' + dim : String(dim);
+  const name = displayIndexLabel(id,open,label);
+  return name ? name + ' · ' + dim : String(dim);
 }
 
 // Return changed cell positions, or null if the objects cannot fit with nonnegative gaps.
@@ -569,6 +572,6 @@ function arrangement(nodes, {op, axis, anchor}) {
   });
 }
 
-const geometry = {ports,outline,routeIndex,centerAttachments,dimensionText,nearestPort,portDirections,portSlots,arrangement,portAngle,snapPortAngle,portSnap};
+const geometry = {ports,outline,routeIndex,centerAttachments,displayIndexLabel,dimensionText,nearestPort,portDirections,portSlots,arrangement,portAngle,snapPortAngle,portSnap};
 if (typeof module !== 'undefined' && module.exports) module.exports = geometry;
 else window.AxonquillGeometry = geometry;

@@ -16,7 +16,7 @@ Each tensor has two legs even though only one joins the two tensors. [Glen Evenb
 
 ## Proposed editor behavior
 
-A generic square is Axonquill's default for a tensor.
+A generic square is TenSlate's default for a tensor.
 The number of legs gives the order; a different outline can convey an author's convention.
 TensorNetwork.org illustrates a vector, a matrix and a three-index tensor with the same circular outline and one, two and three legs respectively. [Illustrated examples](https://tensornetwork.org/diagrams/tensor_diagrams.png)
 Its rules allow authors to choose the shapes and shading; the sources here do not establish a field-wide frequency ranking for circles versus squares. [Tensor Diagram Rules](https://tensornetwork.org/diagrams/)
@@ -36,5 +36,5 @@ These are design proposals inferred from the examples above and the [board forma
 The sources describe notation and drawing tools.
 The proposed interactions still need testing with researchers editing their own diagrams.
 
-Axonquill shows editable dimensions by default and provides a view-only ruler toggle for presentation or dense networks.
+TenSlate shows editable dimensions by default and provides a view-only ruler toggle for presentation or dense networks.
 Selecting a tensor reveals insertion and connection handles; deselecting it leaves its physical legs and bonds visible.

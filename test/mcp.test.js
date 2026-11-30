@@ -32,6 +32,8 @@ test('the packaged MCP child reads selection and edits exactly the observed boar
   const client = new Client({name:'test',version:'1.0.0'});
   await client.connect(new StdioClientTransport(definition));
   t.after(() => client.close());
+  assert.equal(client.getServerVersion().name, 'axonquill');
+  assert.equal(client.getServerVersion().title, 'TenSlate');
   const tools=(await client.listTools()).tools;
   const advertised=tools.find(t=>t.name==='apply_operations').inputSchema.properties.operations.items;
   assert.ok(advertised.oneOf || advertised.anyOf);

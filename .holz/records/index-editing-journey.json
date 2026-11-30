@@ -1,0 +1,23 @@
+{
+  "id": "index-editing-journey",
+  "type": "scenario",
+  "title": "Rename a shared index and change its size",
+  "body": "Exercise edits with mouse and keyboard, preserve the graph, and decline stale values.",
+  "files": [
+    "media/editor.js",
+    "media/geometry.js",
+    "media/editor.css",
+    "model.js",
+    "mcp-operations.js"
+  ],
+  "command": [
+    "node",
+    "--test",
+    "--test-concurrency=1",
+    "test/ui/indices.test.cjs",
+    "test/index-edit.test.js"
+  ],
+  "links": [
+    "index-caption"
+  ]
+}

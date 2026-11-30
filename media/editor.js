@@ -42,7 +42,10 @@
     catalogSubmission,
     lastNotice = '',
     autoFitAfter = false;
-  const icons = window.AxonquillIcons;
+  const icons = {
+    ...window.AxonquillIcons,
+    align: [['path', {d:'M3 3v18M7 6h13v4H7zM7 14h8v4H7z'}]],
+  };
   const notation = window.AxonquillNotation;
   const templates = {
     mps: 'Matrix product state',
@@ -115,7 +118,6 @@
     flushProperties();
     const next = new Set(ids);
     if (selectedIndex || next.size !== selection.size || [...next].some(id => !selection.has(id))) {
-      if (!inspector.hidden) sidebarOpen = false;
       indicesOpen = false;
       geometryOpen = false;
     }
@@ -144,14 +146,17 @@
     indexInspectorAxis = owner?.axes.find(axis => axis.index === id)?.id;
     selection = new Set();
     selectedIndex = id;
-    if (!inspector.hidden) sidebarOpen = false;
-    indicesOpen = false;
+    indicesOpen = true;
     firstPort = undefined;
     hoveredIndex = undefined;
     saveView();
     post('selection',{ids:[],index:id});
     draw();
     properties();
+    revealIndexRow();
+    focusWire(id);
+  }
+  function revealIndexRow() {
     const row = inspector.querySelector('.index-row[aria-current="true"]');
     if (row && !inspector.hidden) {
       const bounds = row.getBoundingClientRect();
@@ -159,7 +164,6 @@
       if (bounds.bottom > pane.bottom) inspector.scrollTop += bounds.bottom - pane.bottom;
       if (bounds.top < pane.top) inspector.scrollTop -= pane.top - bounds.top;
     }
-    focusWire(id);
   }
   function focusWire(id) {
     [...world.querySelectorAll('[data-wire]')].find(wire => wire.dataset.wire === id)
@@ -396,14 +400,32 @@
       }
     }
   }
-  let dimensionEdit;
-  function editDimension(el, anchor) {
-    const id = el.dataset.dimension, entry = board.indices.find(i=>i.id===id);
-    if (!entry || dimensionEdit?.id===id) return;
-    dimensionEdit?.finish(true);
+  const indexPartSelector = '[data-index-label],[data-dimension]';
+  function canvasIndexPart(id, field) {
+    const attribute = field === 'label' ? 'data-index-label' : 'data-dimension';
+    return world.querySelector('[' + attribute + '="' + CSS.escape(id) + '"]');
+  }
+  function parseDimension(value) {
+    const number = Number(value);
+    if (!value || (!Number.isNaN(number) && (!Number.isSafeInteger(number) || number <= 0))) {
+      throw new Error('Use a positive integer or a symbolic dimension.');
+    }
+    return Number.isNaN(number) ? value : number;
+  }
+  let indexEdit;
+  function editIndexPart(el, anchor) {
+    const id = el.dataset.index;
+    const field = el.hasAttribute('data-index-label') ? 'label' : 'dim';
+    const entry = board.indices.find(index => index.id === id);
+    if (!entry || (indexEdit?.id === id && indexEdit.field === field)) return;
+    indexEdit?.finish(true);
+    if (indexEdit) return;
+    const initial = entry[field] ?? '';
     const input = html('input','dimension-input');
-    input.setAttribute('aria-label','Index dimension');
-    input.value = String(entry.dim);
+    input.setAttribute('aria-label',field === 'label' ? 'Index label' : 'Index dimension');
+    const displayed = el.dataset.fallbackLabel ?? String(initial);
+    input.value = displayed;
+    if (field === 'label') input.placeholder = 'Index label';
     const bounds = anchor || el.getBoundingClientRect();
     document.body.append(input);
     input.style.left = Math.max(4,Math.min(innerWidth-input.offsetWidth-4,bounds.left))+'px';
@@ -412,18 +434,26 @@
     function finish(commit, restoreFocus=false) {
       if (done) return;
       const value = input.value.trim();
-      const dim = Number.isNaN(Number(value)) ? value : Number(value);
-      if (commit && (!value || (typeof dim==='number' && (!Number.isSafeInteger(dim)||dim<=0)))) {
-        input.setCustomValidity('Use a positive integer or a symbolic dimension.');
-        if (document.activeElement===input) {input.reportValidity(); return;}
-        notice(input.validationMessage,true);
-        commit = false;
+      let next = value;
+      if (commit && field === 'dim') {
+        try { next = parseDimension(value); }
+        catch (error) {
+          input.setCustomValidity(error.message);
+          if (document.activeElement === input) {input.reportValidity(); return;}
+          notice(error.message,true);
+          commit = false;
+        }
       }
-      done = true; dimensionEdit = undefined; input.remove();
-      if (commit && dim!==entry.dim) apply([{op:'setDimension',index:id,dim,expected:entry.dim}]);
-      if (restoreFocus) el.focus({preventScroll:true});
+      done = true;
+      indexEdit = undefined;
+      input.remove();
+      if (commit && next !== initial && !(field === 'label' && next === displayed)) {
+        submitIndexEdit(field === 'label' ? {op:'setIndexLabel',index:id,label:next,expected:initial}
+          : {op:'setDimension',index:id,dim:next,expected:initial});
+      }
+      if (restoreFocus) (canvasIndexPart(id,field) || canvas).focus({preventScroll:true});
     }
-    dimensionEdit = {id,initial:entry.dim,finish};
+    indexEdit = {id,field,initial,finish};
     input.addEventListener('input',()=>input.setCustomValidity(''));
     input.addEventListener('blur',()=>finish(true));
     input.addEventListener('keydown',e=>{
@@ -855,6 +885,7 @@
     const focused = document.activeElement?.closest?.('[data-node]')?.dataset.node;
     const circuitFocus = circuitTarget(document.activeElement);
     const focusedPart = focused && circuitFocus && circuitPart(focused,circuitFocus);
+    const focusedIndexPart = document.activeElement?.closest?.(indexPartSelector);
     const focusedWire = document.activeElement?.dataset.wire;
     const focusedPort = document.activeElement?.dataset.portPlacement;
     world.replaceChildren();
@@ -898,16 +929,39 @@
         svg('path', { class: 'bond-hit', d: path.getAttribute('d') }, wire);
       svg('title',{},wire).textContent = kind + ' · click to select';
       const pos = route.label;
-      const formatted = window.AxonquillGeometry.dimensionText(id,dim,route.openEnd,indexLabel);
-      const text = formatted.length>22 ? formatted.slice(0,20)+'…' : formatted;
-      const label = svg('g',{class:'dimension-label','data-dimension':id,'data-index':id,
-        role:'button',tabindex:0,'aria-label':'Edit dimension of '+id+', '+dim},pins);
-      label.classList.toggle('selected-index', !sequencePreview && id === selectedIndex);
-      const width = Math.max(16,text.length*6.6+6);
-      const left = pos.x - (pos.anchor === 'middle' ? width / 2 : 3);
-      svg('rect',{x:left,y:pos.y-12,width,height:14},label);
-      svg('text',{x:pos.x,y:pos.y,'text-anchor':pos.anchor},label).textContent=text;
-      svg('title',{},label).textContent='Edit dimension · '+dim;
+      const name = window.AxonquillGeometry.displayIndexLabel(id,route.openEnd,indexLabel);
+      const selected = !sequencePreview && id === selectedIndex;
+      const shortText = value => value.length > 22 ? value.slice(0,20) + '…' : value;
+      const textWidth = value => Math.max(16,shortText(value).length*6.6+6);
+      const size = String(dim);
+      const nameWidth = name ? textWidth(name)+9 : 0;
+      const width = nameWidth + textWidth(size);
+      const left = pos.x - (pos.anchor === 'middle' ? width/2 : 3);
+      function drawPart(field, value, x, y) {
+        const isLabel = field === 'label';
+        const title = 'Edit ' + (isLabel ? 'label' : 'dimension') + ' of ' + id;
+        const target = svg('g',{class:'dimension-label', 'data-index':id,
+          [isLabel ? 'data-index-label' : 'data-dimension']:id, role:'button',tabindex:0,
+          'aria-label':title + ', ' + value},pins);
+        if (isLabel && name && !indexLabel) target.dataset.fallbackLabel = name;
+        target.classList.toggle('selected-index',selected);
+        const width = textWidth(value);
+        svg('rect',{x,y:y-12,width,height:15},target);
+        svg('text',{x:x+width/2,y,'text-anchor':'middle'},target).textContent = shortText(value);
+        svg('title',{},target).textContent = title + ' · double-click or press Enter';
+      }
+      if (name) {
+        drawPart('label',name,left,pos.y);
+        const dot = svg('g',{class:'dimension-label index-separator','aria-hidden':true},pins);
+        svg('text',{x:left+nameWidth-4.5,y:pos.y,'text-anchor':'middle'},dot).textContent = '·';
+      } else if (selected) {
+        // Keep the dimension under the pointer when selection reveals the label target.
+        const x = pos.anchor === 'middle' ? pos.x-textWidth('Add label')/2 : left;
+        // Leave room for the selected bond’s Cut button beside the dimension.
+        drawPart('label','Add label',pts.length > 1 ? Math.min(x,left+width-textWidth('Add label')) : x,pos.y-16);
+      }
+      drawPart('dim',size,left+nameWidth,pos.y);
+      const right = left + width;
       if (route.openEnd && view.output.includes(id)) {
         const p=pts[0], {x,y}=route.openEnd;
         svg('circle',{cx:x,cy:y,r:3,class:!sequencePreview && p.a.id===firstPort?'active-pin':'pin'},pins);
@@ -917,7 +971,7 @@
         svg('title',{},hit).textContent='Drag to a tensor edge or choose two open legs';
       }
       if (!sequencePreview && id === selectedIndex) {
-        if (pts.length > 1) cutAnchor = { x: pos.x, right: left + width, y: pos.y - 5 };
+        if (pts.length > 1) cutAnchor = { x: pos.x, right, y: pos.y - 5 };
         for (const [i,p] of pts.entries()) {
           const {x,y} = route.anchors[i];
           const handle = svg('g',{transform:'translate('+x+' '+y+')',role:'button',tabindex:0,
@@ -1006,6 +1060,8 @@
         ?.focus({ preventScroll: true });
     if (!sequencePreview && focusedPart) focusCircuitPart(focusedPart);
     if (focusedWire) focusWire(focusedWire);
+    if (focusedIndexPart && !sequencePreview) canvasIndexPart(focusedIndexPart.dataset.index,
+      focusedIndexPart.hasAttribute('data-index-label') ? 'label' : 'dim')?.focus({preventScroll:true});
     if (focusedPort)
       [...world.querySelectorAll('[data-port-placement]')].find(el => el.dataset.portPlacement === focusedPort)
         ?.focus({preventScroll:true});
@@ -1546,7 +1602,7 @@
               'p',
               'panel-hint',
               split
-                ? 'Select the axes for the left factor. The other axes go to the right factor.'
+                ? 'Choose the left factor’s axes. The rest go to the right.'
                 : 'Select at least two open axes.',
             ),
           );
@@ -1893,31 +1949,51 @@
         ['Delete', () => apply([{ op: 'delete', ids }]), 'danger']]];
   }
   const selectionMenu = $('selectionMenu');
+  const selectionTools = $('selectionTools');
   let toolbarActions = [];
-  function renderSelectionTools(groups) {
-    const actions = groups.flat();
-    const direct = actions.filter(([, , , glyph]) => glyph).slice(0,1);
-    const existing = [...$('selectionTools').querySelectorAll('[data-selection-action]')];
+  let overflowGroups = [];
+  let selectionGroups = [];
+  function fitSelectionTools() {
+    const buttons = [...selectionTools.querySelectorAll('[data-selection-action]')];
     const focused = document.activeElement;
-    selectionMenu.hidden = !actions.length;
+    const direct = new Set(buttons.map(b => b.getAttribute('aria-label')));
+    const hasSecondary = selectionGroups.some(group => group.some(([name]) => !direct.has(name)));
+    selectionMenu.hidden = !hasSecondary;
+    for (const button of buttons) button.hidden = false;
+    // Keep the first contextual action available even at the narrowest width.
+    for (let i = buttons.length - 1; i > 0 && selectionTools.scrollWidth > selectionTools.clientWidth; i--) {
+      buttons[i].hidden = true;
+      direct.delete(buttons[i].getAttribute('aria-label'));
+      selectionMenu.hidden = false;
+    }
+    overflowGroups = selectionGroups.map(group => group.filter(([name]) => !direct.has(name)));
+    if (buttons.includes(focused) && focused.hidden) selectionMenu.focus({preventScroll:true});
+    if (focused === selectionMenu && selectionMenu.hidden) (buttons[0] || canvas).focus({preventScroll:true});
+  }
+  new ResizeObserver(fitSelectionTools).observe(selectionTools);
+  function renderSelectionTools(groups) {
+    selectionGroups = groups;
+    const direct = groups.flat().filter(([, , , glyph]) => glyph);
+    const existing = [...selectionTools.querySelectorAll('[data-selection-action]')];
+    const focused = document.activeElement;
     if (direct.length !== existing.length || direct.some(([label], i) => label !== existing[i].getAttribute('aria-label'))) {
       for (const b of existing) b.remove();
       for (const [label, , variant, glyph] of direct) {
-        const b = button('', () => toolbarActions.find(([name]) => name === label)?.[1](), variant, label);
+        const b = button('', () => toolbarActions.find(([name]) => name === label)?.[1](),
+          ('square ' + (variant || '')).trim(), label);
         b.dataset.selectionAction = glyph;
         b.setAttribute('aria-label', label);
         if (glyph === 'contract') b.id = 'contractSelection';
-        if (icons[glyph]) b.append(icon(glyph));
-        b.append(document.createTextNode(label === 'Edit properties' ? 'Edit' : label));
+        b.append(icon(glyph));
         selectionMenu.before(b);
       }
+      fitSelectionTools();
       if (existing.includes(focused)) {
         const replacement = [...$('selectionTools').querySelectorAll('[data-selection-action]')]
           .find(b => b.dataset.selectionAction === focused.dataset.selectionAction);
-        (replacement || (selectionMenu.hidden ? canvas : selectionMenu)).focus({preventScroll:true});
+        (replacement && !replacement.hidden ? replacement : selectionMenu.hidden ? canvas : selectionMenu).focus({preventScroll:true});
       }
-    }
-    if (selectionMenu.hidden && focused === selectionMenu) canvas.focus({preventScroll:true});
+    } else fitSelectionTools();
     toolbarActions = direct;
   }
   function alignMenu(ids) {
@@ -2095,15 +2171,11 @@
       reset.disabled = !axis.port;
       angleBox.append(angleInput,unit,reset);
       const label = input('label',name + ' label',index.label ?? '', value => {
-        if (value !== (index.label ?? '')) submitIndexEdit({op:'setIndexLabel',index:index.id,label:value});
+        if (value !== (index.label ?? '')) submitIndexEdit({op:'setIndexLabel',index:index.id,label:value,expected:index.label ?? ''});
       });
-      label.placeholder = name;
+      label.placeholder = window.AxonquillGeometry.displayIndexLabel(index.id,!peers.length) || 'Add label';
       const dim = input('dimension',name + ' dimension',String(index.dim), value => {
-        const parsed = Number(value);
-        const dimension = Number.isNaN(parsed) ? value : parsed;
-        if (!value || (typeof dimension === 'number' && (!Number.isSafeInteger(dimension) || dimension < 1))) {
-          throw new Error('Use a positive integer or a symbolic dimension.');
-        }
+        const dimension = parseDimension(value);
         if (dimension !== index.dim) submitIndexEdit({op:'setDimension',index:index.id,dim:dimension,expected:index.dim});
       });
       let connection;
@@ -2123,7 +2195,12 @@
       const remove = indexIcon('deleteIndex','Delete ' + name + (peers.length ? ' and its connected axes' : ''),
         () => submitIndexEdit({op:'deleteIndex',index:index.id}),'danger');
       remove.dataset.indexControl = 'delete';
-      row.append(arrow,angleBox,label,dim,connection,remove);
+      function caption(text, control) {
+        const wrap = html('label','index-value');
+        wrap.append(html('span','',text),control);
+        return wrap;
+      }
+      row.append(arrow,angleBox,caption('Label',label),caption('Dim.',dim),connection,remove);
       if (axis.factors) {
         const unfuse = button('Unfuse',() => submitIndexEdit({op:'unfuse',id:node.id,axis:axis.id}),'index-unfuse');
         unfuse.dataset.indexControl = 'unfuse';
@@ -2180,7 +2257,7 @@
       return;
     }
     if (nodes.length !== 1 || invalid) {
-      inspector.append(html('p','panel-hint','Select one canvas object or index to view its properties.'));
+      inspector.append(html('p','panel-hint','Select one canvas object or index.'));
       return;
     }
     const [n] = nodes;
@@ -2342,13 +2419,14 @@
       moveCircuitPart(part,{column,wire:dest.id,offset:dy});
     }
   }
+  let lastIndexClick;
   let lastNodeClick;
   let lastCircuitClick;
   canvas.addEventListener('pointerdown', (e) => {
     if (!board || invalid || drag || e.button === 2) return;
     const id = e.target.closest('[data-node]')?.dataset.node,
       port = e.target.closest('[data-port-placement]'),
-      edge = edgeControl(e.target), dimension = e.target.closest('[data-dimension]');
+      edge = edgeControl(e.target), indexPart = e.target.closest(indexPartSelector);
     if (!id || port || edge || tool === 'hand' || space || e.button !== 0 ||
         e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) lastNodeClick = undefined;
     if (sequencePreview || tool === 'hand' || space || e.button === 1) {
@@ -2362,8 +2440,20 @@
       drag = {mode:'port',axis:port.dataset.portPlacement,node:port.dataset.owner,side:port.dataset.side};
     } else if (edge) {
       drag = {mode:'index',edge};
-    } else if (dimension) {
-      e.preventDefault(); editDimension(dimension); return;
+    } else if (indexPart) {
+      // Selection redraws the SVG between clicks, so match the stable field and index.
+      const id = indexPart.dataset.index;
+      const field = indexPart.hasAttribute('data-index-label') ? 'label' : 'dim';
+      const edit = lastIndexClick?.id === id && lastIndexClick.field === field &&
+        lastIndexClick.pointerType === e.pointerType && e.timeStamp - lastIndexClick.time <= 500 &&
+        Math.hypot(e.clientX-lastIndexClick.x,e.clientY-lastIndexClick.y) <= 5;
+      lastIndexClick = edit ? undefined : {id,field,time:e.timeStamp,pointerType:e.pointerType,x:e.clientX,y:e.clientY};
+      e.preventDefault();
+      if (selectedIndex !== id || selection.size) selectIndex(id);
+      const target = canvasIndexPart(id,field);
+      target.focus({preventScroll:true});
+      if (edit) editIndexPart(target);
+      return;
     } else if (e.target.closest('[data-wire]')) {
       e.preventDefault();
       selectIndex(e.target.closest('[data-wire]').dataset.wire);
@@ -2584,7 +2674,7 @@
   }
   function editIndexDimension(id, anchor) {
     const label = [...world.querySelectorAll('[data-dimension]')].find(el => el.dataset.dimension === id);
-    if (label) editDimension(label, anchor || (dimensionsVisible ? undefined : focusAnchor(id)));
+    if (label) editIndexPart(label, anchor || (dimensionsVisible ? undefined : focusAnchor(id)));
   }
   function editSelectedIndex(id) {
     if (selectedIndex !== id) selectIndex(id);
@@ -2665,6 +2755,7 @@
   document.addEventListener('pointerdown', (e) => {
     canvas.classList.remove('keyboard-focus');
     document.body.classList.remove('tab-focus');
+    if (!e.target.closest(indexPartSelector) || e.button !== 0) lastIndexClick = undefined;
     if (!canvas.contains(e.target) || e.button !== 0) lastNodeClick = undefined;
     if (!circuitTarget(e.target) || e.button !== 0) lastCircuitClick = undefined;
     if (!objectMenu.contains(e.target) && !selectionMenu.contains(e.target)) hideMenu();
@@ -2700,8 +2791,8 @@
     trigger.addEventListener('click', e => {
       e.preventDefault();
       if (isOpen()) return dismiss();
-      const focus = prepare(dismiss);
       popup.showPopover({source:trigger});
+      const focus = prepare(dismiss);
       position();
       focus.focus({preventScroll:true});
     });
@@ -2842,7 +2933,8 @@
     };
   }
   const commandPanel = $('commandPanel');
-  bindViewPopover($('boardCommands'), commandPanel, () => commandPanel.querySelector('button:not(:disabled):not([inert])'));
+  bindViewPopover($('boardCommands'), commandPanel, () =>
+    [...commandPanel.querySelectorAll('button:not(:disabled):not([inert])')].find(b => b.getClientRects().length) || commandPanel);
   commandPanel.addEventListener('click', event => {
     if (!event.target.closest('button')) return;
     commandPanel.hidePopover();
@@ -2887,6 +2979,7 @@
     return board?.sequences?.find(seq => seq.id === sequenceId) || board?.sequences?.[0];
   }
   let sequenceFormOwner;
+  let closeSequenceCreation;
   let focusSequenceStep;
   const sequencePopup = $('sequencePopup');
   let sequencePopupOwner;
@@ -3096,6 +3189,7 @@
     return !board.sequences?.some(seq => matchesStep(seq.frames[seq.position]));
   }
   function closeSequenceForm(restoreFocus = true) {
+    closeSequenceCreation?.();
     const form = $('sequenceForm');
     form.hidden = true;
     form.replaceChildren();
@@ -3103,6 +3197,7 @@
     sequenceFormOwner = undefined;
   }
   function showSequenceForm(trigger, title, action, build, commit) {
+    closeSequenceForm(false);
     const region = $('sequenceForm');
     const openedAt = revision;
     sequenceFormOwner = trigger;
@@ -3110,7 +3205,7 @@
     region.hidden = false;
     const form = submitForm(region, action, build, fields => {
       if (revision !== openedAt) {
-        showSequenceStatus('The board changed. Cancel and reopen this form to use the latest version.');
+        showSequenceStatus('Board changed. Cancel and try again.');
         return;
       }
       if (pending) return;
@@ -3148,7 +3243,7 @@
     $('noSequence').hidden = !!seq;
     const sequenceActions = $('sequenceActions');
     if (!seq && document.activeElement === sequenceActions) $('newSequence').focus();
-    sequenceActions.hidden = !seq;
+    sequenceActions.hidden = !seq || !!closeSequenceCreation;
     $('stepHeader').hidden = !seq;
     $('sequencePlayback').hidden = !seq;
     const step = sequencePreview?.step ?? seq?.position;
@@ -3164,9 +3259,9 @@
     $('sequencePreviewActions').hidden = !sequencePreview;
     $('stepPosition').textContent = atStep ? (sequencePreview ? 'Preview · ' : '') + (step + 1) + ' of ' + seq.frames.length
       : seq && !unsaved ? 'Choose a step' : '';
-    showSequenceStatus(sequencePreview ? 'Previewing a saved step. Restore this step to replace the current canvas.'
-      : unsaved ? 'Canvas has uncaptured edits. Capture a step or undo the edits to resume playback.'
-      : seq && drafts.size ? 'Finish or discard the property edit before previewing a step.' : '');
+    showSequenceStatus(sequencePreview ? 'Previewing a saved step. Restore to replace the current canvas.'
+      : unsaved ? 'Capture or undo canvas edits to resume playback.'
+      : seq && drafts.size ? 'Finish or discard the property edit to preview steps.' : '');
     prev.disabled = blocked || !atStep || step === 0;
     next.disabled = blocked || !atStep || step === seq.frames.length - 1;
     $('newSequence').disabled = !!sequencePreview;
@@ -3210,7 +3305,7 @@
   }
   function seekStep(seq, step) {
     const frame = seq?.frames[step];
-    if (!frame || pending || drag || dimensionEdit || drafts.size || unsavedSequenceCanvas()) return;
+    if (!frame || pending || drag || indexEdit || drafts.size || unsavedSequenceCanvas()) return;
     if (sequencePreview?.frame === frame && sequencePreview.step === step) return;
     closeSequenceForm(false);
     hideMenu();
@@ -3226,7 +3321,7 @@
   function setSequencePreview(preview) {
     sequencePreview = preview;
     $('app').classList.toggle('sequence-preview', !!preview);
-    for (const id of ['insert','select','hand','undo','redo','grid','source','export','fitSelection']) {
+    for (const id of ['insert','select','hand','undo','redo','undoToolbar','redoToolbar','grid','source','export','fitSelection']) {
       $(id).inert = !!preview;
     }
     canvas.setAttribute('aria-label', preview ? 'Step preview canvas. Drag to pan.' : canvasLabel);
@@ -3246,12 +3341,6 @@
     apply([{op:'seekSequence',id:sequenceId,step}], {sequenceId,restoreStep:true});
   }
   const sidebar = $('sidebar');
-  sidebar.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || inspector.hidden || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    toggleSidebar();
-  });
   const sidebarPanes = ['sequencePanel','sequenceBody','inspector'].map($);
   function rememberSidebarScroll() {
     for (const pane of sidebarPanes)
@@ -3296,12 +3385,19 @@
     $('showProperties').setAttribute('aria-pressed', String(view === 'properties'));
     if (open && switched) {
       for (const pane of sidebarPanes) pane.scrollTop = sidebarScroll[pane.id] || 0;
+      if (selectedIndex && !selection.size && !inspector.hidden) revealIndexRow();
     }
   }
   function toggleSidebar() {
     rememberSidebarScroll();
     const origin = !inspector.hidden && editOrigin;
     sidebarOpen = sidebar.hidden;
+    if (sidebarOpen && selectedIndex && !selection.size) {
+      sidebarTab = 'properties';
+      indicesOpen = true;
+      const indices = inspector.querySelector('.index-fields');
+      if (indices) indices.open = true;
+    }
     if (!sidebarOpen) {
       sidebarTab = inspector.hidden ? 'sequences' : 'properties';
       closeSequencePopup();
@@ -3335,29 +3431,57 @@
     updateSidebar(view === 'properties');
     saveView();
   }
-  function sequenceNameForm(trigger, title, value, commit) {
-    showSequenceForm(trigger,title,title,form => {
-      const input = field(form,'Sequence name',value);
-      input.required = true;
-      return input;
-    }, input => {
-      if (!input.value.trim()) {
-        input.setCustomValidity('Enter a name.');
-        input.reportValidity();
-        input.addEventListener('input',() => input.setCustomValidity(''),{once:true});
-        return false;
-      }
-      commit(input.value.trim());
-    });
-  }
   function newSequenceId() {
     return 's-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8,'0')).join('');
   }
   function newSequence() {
-    if (pending) return;
-    sequenceNameForm($('newSequence'),'Create sequence','', label => {
+    if (pending || sequencePreview || closeSequenceCreation) return;
+    closeSequenceForm(false);
+    const openedAt = revision;
+    const trigger = $('newSequence'), choice = $('sequenceChoice'), actions = $('sequenceActions');
+    const input = html('input','sequence-name-input');
+    input.required = true;
+    input.placeholder = 'Sequence name';
+    input.setAttribute('aria-label','Sequence name');
+    const create = button('Create',submit,'','Create sequence');
+    create.setAttribute('aria-label','Create sequence');
+    const cancel = button('Cancel',() => closeSequenceForm());
+    trigger.after(input,create,cancel);
+    trigger.hidden = choice.hidden = actions.hidden = true;
+    sequenceFormOwner = trigger;
+    closeSequenceCreation = () => {
+      input.remove();
+      create.remove();
+      cancel.remove();
+      trigger.hidden = choice.hidden = false;
+      actions.hidden = !currentSequence();
+      closeSequenceCreation = undefined;
+    };
+    input.focus({preventScroll:true});
+    function submit() {
+      if (pending) return;
+      const label = input.value.trim();
+      if (revision !== openedAt || !label) {
+        input.setCustomValidity(revision !== openedAt ? 'Board changed. Cancel and try again.' : 'Enter a name.');
+        input.setAttribute('aria-invalid','true');
+        input.reportValidity();
+        return;
+      }
       const id = newSequenceId();
+      closeSequenceForm();
       apply([{op:'createSequence',id,label}], {sequenceId:id});
+    }
+    input.addEventListener('input', () => {
+      input.setCustomValidity('');
+      input.removeAttribute('aria-invalid');
+    });
+    for (const control of [input,create,cancel]) control.addEventListener('keydown', event => {
+      if (event.isComposing) return;
+      if (event.key !== 'Escape' && !(control === input && event.key === 'Enter')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') closeSequenceForm();
+      else submit();
     });
   }
   function captureSequenceStep() {
@@ -3388,7 +3512,7 @@
   });
   $('sequenceChoice').addEventListener('change', () => {
     const seq = board.sequences?.find(item => item.id === $('sequenceChoice').value);
-    if (!seq || pending || drag || dimensionEdit) {
+    if (!seq || pending || drag || indexEdit) {
       $('sequenceChoice').value = currentSequence()?.id || '';
       return;
     }
@@ -3415,15 +3539,15 @@
       const {left,bottom} = selectionMenu.getBoundingClientRect();
       const nodes = selectedNodes();
       const label = selectedIndex ? 'Index actions' : activeCircuitPart ? 'Circuit part actions' : selectionMenuLabel(nodes);
-      showMenu(label,currentSelectionActions(),left,bottom,selectionMenu);
+      showMenu(label,overflowGroups,left,bottom,selectionMenu);
     },
     select: () => setTool('select'),
     hand: () => setTool('hand'),
     undo: () => documentAction('undo'),
     redo: () => documentAction('redo'),
     source: () => {
-      dimensionEdit?.finish(true);
-      if (!dimensionEdit) documentAction('editJson');
+      indexEdit?.finish(true);
+      if (!indexEdit) documentAction('editJson');
     },
     sequence: toggleSidebar,
     closeSidebar: toggleSidebar,
@@ -3453,7 +3577,7 @@
           'Draw and edit': [
             ['Insert an object','I'], ['Edit selected object','Double-click or F2'],
             ['Add an open index','Click an edge +'], ['Connect tensors','Drag an edge + or open leg'],
-            ['Pin an attachment','Select wire, then drag its handle'], ['Edit a dimension','Click the dimension label'],
+            ['Pin an attachment','Select wire, then drag its handle'], ['Edit index label or dimension','Double-click its text or focus it and press Enter'],
             ['Object actions','Right-click or Shift + F10'],
           ],
           'Select and move': [
@@ -3480,6 +3604,8 @@
         }
       }),
   };
+  bindings.undoToolbar = bindings.undo;
+  bindings.redoToolbar = bindings.redo;
   for (const [id, fn] of Object.entries(bindings)) $(id).addEventListener('click', fn);
   $('popup').addEventListener('click', (e) => {
     if (e.target === $('popup')) {
@@ -3622,11 +3748,11 @@
       return;
     }
     if (key==='enter' || key===' ') {
-      const edge=edgeControl(e.target), dimension=e.target.closest?.('[data-dimension]');
-      if (edge || dimension) {
+      const edge=edgeControl(e.target), indexPart=e.target.closest?.(indexPartSelector);
+      if (edge || indexPart) {
         e.preventDefault(); e.stopPropagation();
         if (edge) activateEdge(edge);
-        else editDimension(dimension);
+        else editIndexPart(indexPart);
         return;
       }
     }
@@ -3770,10 +3896,10 @@
         if (selectedIndex && active.dataset.wire === selectedIndex) canvas.focus({preventScroll:true});
         selectedIndex = undefined;
       }
-      const dimensionConflict=dimensionEdit && board.indices.find(i=>i.id===dimensionEdit.id)?.dim !== dimensionEdit.initial;
-      if (dimensionConflict) dimensionEdit.finish(false);
+      const editedIndex = indexEdit && board.indices.find(i => i.id === indexEdit.id);
+      const indexConflict = indexEdit && (!editedIndex || (editedIndex[indexEdit.field] ?? '') !== indexEdit.initial);
+      if (indexConflict) indexEdit.finish(false,true);
       revision = m.revision;
-      $('filename').textContent = m.filename || 'Scientific board';
       selection = new Set(
         board.nodes
           .filter((n) => (editSelectionAfter ? !editSelectionAfter.has(n.id) : selection.has(n.id)))
@@ -3800,7 +3926,7 @@
       if (autoFitAfter || (first && !prior.camera)) fit();
       autoFitAfter = false;
       if (changed && lastNotice) notice('');
-      if (dimensionConflict) notice('The index changed. Edit its current dimension.',true);
+      if (indexConflict) notice('The index changed. Reopen the field to edit its current value.',true);
       if (fieldFocus && selection.size === 1 && selection.has(fieldFocus.id)) {
         const input = inspector.querySelector('[data-key="' + fieldFocus.key + '"]');
         if (input) {
@@ -3841,7 +3967,7 @@
       if (m.invalid) {
         for (const id of ['canvasSettings', 'zoomOptions']) $(id).hidePopover();
         sequenceRename?.finish(false,false);
-        dimensionEdit?.finish(false);
+        indexEdit?.finish(false);
         invalid = true;
         setSequencePreview(undefined);
         renderSelectionTools([]);

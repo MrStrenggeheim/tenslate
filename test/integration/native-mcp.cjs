@@ -10,21 +10,21 @@ const {promisify} = require('node:util');
 const {setTimeout: delay} = require('node:timers/promises');
 const {_electron} = require('playwright');
 const {expect} = require('@playwright/test');
+const {activateHistory, checkKeyboard} = require('./keyboard.cjs');
 const {Client} = require('@modelcontextprotocol/sdk/client/index.js');
 const {StdioClientTransport} = require('@modelcontextprotocol/sdk/client/stdio.js');
 const exec = promisify(execFile);
 const project = path.resolve(__dirname, '../..');
 
-async function boardFrame(page, filename) {
+async function boardFrame(page, nodeSelector = '[data-node]') {
   const end = Date.now() + 30000;
   while (Date.now() < end) {
     for (const frame of page.frames()) {
-      if (await frame.locator('#world [data-node]').count() &&
-          (!filename || await frame.locator('#filename').textContent() === filename)) return frame;
+      if (await frame.locator('#world').locator(nodeSelector).count()) return frame;
     }
     await delay(100);
   }
-  throw new Error('The sample board did not render.');
+  throw new Error('No board rendered ' + nodeSelector);
 }
 
 async function nativeTools(options) {
@@ -47,7 +47,7 @@ async function nativeTools(options) {
       }
       request('status','mcp_status');
     }
-    throw new Error('Native Claude exited before exposing the Axonquill tools.');
+    throw new Error('Native Claude exited before exposing the TenSlate tools.');
   } finally {
     lines.close();
     child.stdin.end();
@@ -144,12 +144,30 @@ async function main() {
     await expect(frame.getByRole('spinbutton',{name:'Cell size (pixels)'})).toHaveValue('48');
     await page.keyboard.press('Escape');
     assert.equal((await call('apply_operations',batch)).isError,true);
-    await frame.locator('#boardCommands').click();
-    await frame.getByRole('button',{name:'Undo',exact:true}).click();
+    await activateHistory(frame,'Undo');
     await frame.locator('#grid').click();
     await expect(frame.getByRole('spinbutton',{name:'Cell size (pixels)'})).toHaveValue('32');
     await page.keyboard.press('Escape');
-    await require('./keyboard.cjs').checkKeyboard(page, frame, path.join(workspace,'sample.board.json'));
+    await checkKeyboard(page, frame, path.join(workspace,'sample.board.json'));
+    const indexName = frame.locator('[data-index-label="physical"]');
+    const dimension = frame.locator('[data-dimension="physical"]');
+    await indexName.click();
+    await expect(frame.locator('[data-wire="physical"]')).toHaveAttribute('aria-pressed','true');
+    const nameInput = frame.getByRole('textbox',{name:'Index label',exact:true});
+    await expect(nameInput).toBeHidden();
+    await indexName.dblclick();
+    await expect(nameInput).toBeFocused();
+    await nameInput.fill('spin');
+    await nameInput.press('Enter');
+    await expect.poll(async () => (await read('get_board')).board.indices.find(i => i.id === 'physical').label).toBe('spin');
+    await dimension.dblclick();
+    const sizeInput = frame.getByRole('textbox',{name:'Index dimension',exact:true});
+    await expect(sizeInput).toBeFocused();
+    await sizeInput.fill('16');
+    await sizeInput.press('Escape');
+    await expect(dimension.locator('text')).toHaveText('8');
+    await activateHistory(frame,'Undo');
+    await expect(indexName.locator('text')).toHaveText('physical');
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
     const objects = frame.locator('#world [data-node]');
     await frame.locator('[data-node="basis"]').click();
@@ -160,14 +178,16 @@ async function main() {
     await page.keyboard.press(modifier+'+c');
     await frame.locator('#canvas').focus();
     await page.keyboard.press(modifier+'+v');
-    await expect(frame.locator('#notice')).toContainText('Copy one or more Axonquill objects');
+    await expect(frame.locator('#notice')).toContainText('Copy one or more TenSlate objects');
     await expect(objects).toHaveCount(4);
     await label.focus();
     await page.keyboard.press(modifier+'+a');
     await page.keyboard.press(modifier+'+v');
     await expect(label).toHaveValue('W');
     await frame.locator('#canvas').focus();
+    await expect(frame.locator('[data-node="basis"]')).toHaveAttribute('aria-pressed','true');
     await page.keyboard.press(modifier+'+c');
+    await expect(frame.locator('#notice')).toContainText('Copied 1 object');
     await page.keyboard.press(modifier+'+v');
     await expect(objects).toHaveCount(5);
     await expect(frame.locator('[data-node][aria-pressed="true"]')).toHaveCount(1);
@@ -211,8 +231,7 @@ async function main() {
       await shape.press('Escape');
     };
     await chooseRound();
-    await frame.locator('#boardCommands').click();
-    await frame.locator('#undo').click();
+    await activateHistory(frame,'Undo');
     await expect(frame.locator('[data-node] rect.body')).toHaveCount(6);
     await chooseRound();
     await frame.locator('#canvas').focus();
@@ -275,7 +294,7 @@ async function main() {
     assert.equal((await call('create_board',{path:'../outside.board.json'})).isError,true);
     await read('apply_operations',{...await current(),operations:[
       {op:'createSequence',id:'walk',label:'Walkthrough'},
-      {op:'recordStep',id:'walk',label:'Add tensor',operations:[{op:'add',kind:'tensor',label:'A'}]},
+      {op:'recordStep',id:'walk',label:'Add tensor',operations:[{op:'add',id:'walk-tensor',kind:'tensor',label:'A'}]},
       {op:'insertStep',id:'walk',step:1,label:'Inserted'},
       {op:'moveStep',id:'walk',from:1,to:0},
       {op:'deleteStep',id:'walk',step:1}
@@ -296,7 +315,7 @@ async function main() {
     assert.equal(JSON.parse(await fs.readFile(sequenceFile,'utf8')).grid,24);
     await read('undo',await current());
     await expect.poll(async () => JSON.parse(await fs.readFile(sequenceFile,'utf8')).grid).toBe(64);
-    const sequenceFrame = await boardFrame(page,path.basename(scratchBoard));
+    const sequenceFrame = await boardFrame(page,'[data-node="walk-tensor"]');
     const inspect = sequenceFrame.getByRole('button',{name:'Inspect board'});
     if (await inspect.getAttribute('aria-expanded') === 'false') await inspect.press('Enter');
     await sequenceFrame.getByRole('button',{name:'Sequences',exact:true}).press('Enter');
@@ -304,6 +323,12 @@ async function main() {
     const beforePreviewRevision = (await read('get_board')).revision;
     await sequenceFrame.locator('#stepList .step-name').filter({hasText:'2. Add tensor'}).click();
     await expect(sequenceFrame.locator('#sequencePreviewActions')).toBeVisible();
+    for (const id of ['undoToolbar','redoToolbar','undo','redo']) {
+      await expect(sequenceFrame.locator('#'+id)).toHaveJSProperty('inert',true);
+    }
+    await sequenceFrame.locator('#boardCommands').press('Enter');
+    await expect(sequenceFrame.getByRole('button',{name:'Keyboard shortcuts'})).toBeFocused();
+    await page.keyboard.press('Escape');
     await expect(sequenceFrame.locator('#gridValue')).toHaveText('24 px');
     assert.equal(await fs.readFile(sequenceFile,'utf8'),beforePreview);
     assert.equal((await read('get_board')).revision,beforePreviewRevision);
@@ -311,8 +336,7 @@ async function main() {
     await sequenceFrame.getByRole('button',{name:'Restore this step',exact:true}).press('Enter');
     await expect(sequenceFrame.locator('#sequencePreviewActions')).toBeHidden();
     await expect.poll(async () => JSON.parse(await fs.readFile(sequenceFile,'utf8')).grid).toBe(24);
-    await sequenceFrame.locator('#boardCommands').click();
-    await sequenceFrame.locator('#undo').click();
+    await activateHistory(sequenceFrame,'Undo');
     await expect.poll(async () => fs.readFile(sequenceFile,'utf8')).toBe(beforePreview);
     await read('apply_operations',{...await current(),operations:[{op:'grid',size:80}]});
     await expect(sequenceFrame.locator('#captureStep')).toBeVisible();

@@ -1,0 +1,12 @@
+{
+  "id": "index-caption",
+  "type": "component",
+  "title": "Edit an index label or dimension",
+  "role": "Shared tensor index",
+  "file": "media/editor.js",
+  "body": "A shared index has a stable identifier, an optional display label, and a dimension. Select the wire to reveal the label target for an unnamed bond. Double-click a visible part to edit that field. Offer separate Label and Dim. inputs in the inspector.",
+  "links": [
+    "board-workspace",
+    "index-editing-journey"
+  ]
+}

@@ -3,6 +3,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {createBoard,apply} = require('../model');
 const {exportSvg} = require('../export-svg');
+const {operation} = require('../mcp-operations');
 
 const base = () => apply(createBoard(),['A','B'].map((id,i)=>({op:'add',kind:'tensor',id,x:5*i,y:0})));
 const leg = (id,side,dim) => ({op:'leg',id,side,dim});
@@ -50,4 +51,20 @@ test('dropping on a tensor edge creates a new bond unless an open tip was picked
   assert.deepEqual(connected.output,[]);
   assert.deepEqual(connected.nodes[1].axes,[existing]);
   assert.equal(connected.indices[0].dim,8);
+});
+
+test('name edits guard the original label while preserving index identity and links', () => {
+  const board = apply(base(),[join]);
+  const index = board.indices[0].id;
+  const rename = {op:'setIndexLabel',index,label:'2',expected:''};
+  assert.deepEqual(operation.parse(rename),rename);
+  const next = apply(board,[rename]);
+  assert.deepEqual(next.indices[0],{...board.indices[0],label:'2'});
+  assert.deepEqual(next.nodes,board.nodes);
+  assert.deepEqual(next.output,board.output);
+  assert.match(exportSvg(next),/>2 · 2<\/text>/);
+  assert.throws(() => apply(next,[rename]),/label changed/);
+  const clear = {...rename,label:'',expected:'2'};
+  assert.deepEqual(apply(next,[clear]),board);
+  assert.throws(() => apply(board,[clear]),/label changed/);
 });

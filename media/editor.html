@@ -1,18 +1,19 @@
 <div id="app">
   <header>
-    <div class="brand" role="img" aria-label="Axonquill">
-      <svg aria-hidden="true" viewBox="0 0 128 128" width="128" height="128">
-        <rect width="128" height="128" rx="24" fill="#103d40" />
-        <path d="M26 94 57 32h16l30 62H85l-8-17H48l-8 17Z" fill="#f7faf1" />
-        <path d="m55 62 10-22 10 22Z" fill="#103d40" />
-        <path d="M69 68h29V48" fill="none" stroke="#69d9bb" stroke-width="7" stroke-linejoin="round" />
-        <rect x="91" y="39" width="14" height="14" rx="3" fill="#69d9bb" /></svg
-      ></div>
-    <span id="filename">Untitled board</span>
+    <svg class="brand" role="img" aria-label="TenSlate" viewBox="0 0 32 32" width="28" height="28">
+      <path d="M9.000 14.366L27.667 9.014M4.333 22.986L23.000 17.634" fill="none" stroke="#11856F" stroke-width="4.667" stroke-linecap="round"/>
+    </svg>
+    <button class="primary" id="insert" aria-label="Insert">
+      <span data-icon="plus"></span>Insert
+    </button>
+    <div id="selectionTools" role="group" aria-label="Selection actions">
+      <button id="selectionMenu" type="button" aria-label="More selection actions" aria-haspopup="menu" aria-expanded="false" aria-controls="objectMenu" title="More selection actions" hidden><span data-icon="more"></span><span class="wide">More</span></button>
+    </div>
     <div class="board-tools" role="group" aria-label="Board actions">
-      <button class="primary" id="insert" aria-label="Insert">
-        <span data-icon="plus"></span><span class="insert-label">Insert</span>
-      </button>
+      <div class="toolbar-history" role="group" aria-label="History">
+        <button class="square" id="undoToolbar" aria-label="Undo" title="Undo"><span data-icon="undo"></span></button>
+        <button class="square" id="redoToolbar" aria-label="Redo" title="Redo"><span data-icon="redo"></span></button>
+      </div>
       <button id="sequence" title="Inspect board" aria-label="Inspect board" aria-controls="sidebar" aria-expanded="false" disabled><span data-icon="sequence"></span><span class="wide">Inspect</span></button>
       <button id="grid" title="Canvas settings" aria-label="Canvas settings" aria-haspopup="dialog"
         aria-expanded="false" aria-controls="canvasSettings" popovertarget="canvasSettings" disabled>
@@ -20,12 +21,19 @@
       </button>
       <button id="boardCommands" aria-label="Board commands" title="Board commands" aria-controls="commandPanel" aria-haspopup="dialog" aria-expanded="false" popovertarget="commandPanel">Board<span data-icon="down"></span></button>
       <div id="commandPanel" class="view-popover" role="dialog" tabindex="-1" aria-label="Board commands" popover="auto">
-        <button id="undo" aria-label="Undo" title="Undo"><span data-icon="undo"></span>Undo</button>
-        <button id="redo" aria-label="Redo" title="Redo"><span data-icon="redo"></span>Redo</button>
-        <button id="export" title="Export SVG" aria-label="Export SVG" disabled><span data-icon="export"></span>Export SVG</button>
-        <button id="source" title="Open board JSON" aria-label="Open board JSON"><span data-icon="code"></span>Open board JSON</button>
-        <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
-        <span data-icon="help"></span>Keyboard shortcuts</button>
+        <div class="board-history" role="group" aria-label="History">
+          <button id="undo" aria-label="Undo" title="Undo"><span data-icon="undo"></span>Undo</button>
+          <button id="redo" aria-label="Redo" title="Redo"><span data-icon="redo"></span>Redo</button>
+        </div>
+        <hr class="command-divider history-divider">
+        <div role="group" aria-label="Files">
+          <button id="export" title="Export SVG" aria-label="Export SVG" disabled><span data-icon="export"></span>Export SVG</button>
+          <button id="source" title="Open board JSON" aria-label="Open board JSON"><span data-icon="code"></span>Open board JSON</button>
+        </div>
+        <hr class="command-divider">
+        <div role="group" aria-label="Help">
+          <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts"><span data-icon="help"></span>Keyboard shortcuts</button>
+        </div>
       </div>
       <div id="canvasSettings" class="view-popover" popover="auto" role="dialog" aria-label="Canvas settings"></div>
     </div>
@@ -47,7 +55,6 @@
       <div id="empty" hidden>
         <span class="empty-mark" data-icon="network"></span>
         <h1>Start your board</h1>
-        <p>Add a matrix product state to try the canvas, or choose what to insert.</p>
         <div class="empty-actions">
           <button id="firstNetwork">Insert MPS</button>
           <button id="first">Browse objects</button>
@@ -60,9 +67,6 @@
       </div>
       <div id="notice" role="status" aria-live="polite"></div>
       <button id="cutBond" class="square" type="button" aria-label="Cut bond" title="Cut bond" hidden><span data-icon="cutBond"></span></button>
-      <div id="selectionTools" role="group" aria-label="Selection actions">
-        <button id="selectionMenu" type="button" aria-label="More selection actions" aria-haspopup="menu" aria-expanded="false" aria-controls="objectMenu" title="More selection actions" hidden><span data-icon="more"></span>More</button>
-      </div>
       <div id="zoomtools" role="group" aria-label="Canvas navigation">
         <button class="square" id="select" aria-label="Select tool" title="Select (V)" aria-pressed="true">
           <span data-icon="cursor"></span>
@@ -86,8 +90,8 @@
           </div>
         </div>
         <span class="divider"></span>
-        <button id="fit" title="Fit board (F)" aria-label="Fit board">
-          <span data-icon="fit"></span>Fit
+        <button class="square" id="fit" title="Fit board (F)" aria-label="Fit board">
+          <span data-icon="fit"></span>
         </button>
       </div>
     </section>
@@ -115,7 +119,7 @@
           <div id="sequenceForm" hidden></div>
           <p id="sequenceStatus" class="panel-hint" role="status" hidden></p>
           <ol id="stepList" aria-label="Sequence steps"></ol>
-          <p id="noSequence" class="panel-hint">Create a sequence to capture the current canvas as the first step.</p>
+          <p id="noSequence" class="panel-hint">The first step saves the current canvas.</p>
         </div>
         <div class="sequence-footer" id="sequencePlayback">
           <div id="sequenceNavigation">

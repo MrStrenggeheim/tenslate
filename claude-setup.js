@@ -105,7 +105,7 @@ async function ensureRegistration(vscode, context, cwd, allowed = () => true) {
 
 function registerClaude(vscode, context, {ensure = ensureRegistration, delays = [15000,60000,300000]} = {}) {
   const done = new Set(), running = new Map();
-  const log = vscode.window.createOutputChannel('Axonquill · Claude Code');
+  const log = vscode.window.createOutputChannel('TenSlate · Claude Code');
   let queue = Promise.resolve(), timer, attempts = 0, disposed = false;
   function folders() {
     return (vscode.workspace.workspaceFolders || []).filter(({uri}) => uri.scheme === 'file' ||
@@ -133,7 +133,7 @@ function registerClaude(vscode, context, {ensure = ensureRegistration, delays = 
         const {entry,existing} = await setup(folder,()=>enabled(folder));
         if (!entry || disposed) continue;
         done.add(folder.uri.fsPath);
-        log.appendLine((existing ? 'Existing registration preserved for ' : 'Registered Axonquill for ') + folder.uri.fsPath);
+        log.appendLine((existing ? 'Existing registration preserved for ' : 'Registered TenSlate for ') + folder.uri.fsPath);
       } catch (e) {
         failed = true;
         if (!disposed) log.appendLine('Setup pending for ' + folder.uri.fsPath + ': ' + e.message);
@@ -168,7 +168,7 @@ function registerClaude(vscode, context, {ensure = ensureRegistration, delays = 
       const result = await setup(folder,()=>!disposed && vscode.workspace.isTrusted);
       if (!result.entry) return;
       await context.globalState.update('nativeServerInstalled',true);
-      vscode.window.showInformationMessage((result.existing ? 'Claude Code already has an Axonquill registration for ' : 'Axonquill connected for ') + folder.name + '. Check /mcp in a new Claude Code session.');
+      vscode.window.showInformationMessage((result.existing ? 'Claude Code already has a TenSlate registration for ' : 'TenSlate connected for ') + folder.name + '. Check /mcp in a new Claude Code session.');
       return result.entry;
     } catch (e) {
       if (!e.setupArgs) throw e;

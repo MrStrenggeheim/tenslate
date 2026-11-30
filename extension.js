@@ -102,7 +102,7 @@ async function webviewHtml(context, view) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${view.cspSource} data:; font-src ${view.cspSource}; style-src ${view.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'">
-    <link rel="stylesheet" href="${asset('vendor/katex/katex.min.css')}"><link rel="stylesheet" href="${asset('editor.css')}"><title>Axonquill</title></head>
+    <link rel="stylesheet" href="${asset('vendor/katex/katex.min.css')}"><link rel="stylesheet" href="${asset('editor.css')}"><title>TenSlate</title></head>
     <body>${fragment}<script nonce="${nonce}" src="${asset('vendor/notes.js')}"></script><script nonce="${nonce}" src="${asset('vendor/icons.js')}"></script><script nonce="${nonce}" src="${asset('notation.js')}"></script><script nonce="${nonce}" src="${asset('geometry.js')}"></script><script nonce="${nonce}" src="${asset('circuit.js')}"></script><script nonce="${nonce}" src="${asset('circuit-editor.js')}"></script><script nonce="${nonce}" src="${asset('editor.js')}"></script></body></html>`;
 }
 
@@ -143,7 +143,7 @@ function activate(context) {
   async function documentFor(uri) {
     const active = sessionFor(uri);
     if (active) return active.doc;
-    if (!uri) throw new Error('Open an Axonquill board first.');
+    if (!uri) throw new Error('Open a TenSlate board first.');
     const target = typeof uri === 'string' ? vscode.Uri.parse(uri, true) : uri;
     if (!target.path.endsWith('.board.json')) throw new Error('Choose a .board.json document.');
     return vscode.workspace.openTextDocument(target);
@@ -285,7 +285,7 @@ function activate(context) {
           const contents = await vscode.env.clipboard.readText();
           try { payload = JSON.parse(contents); } catch { /* Ordinary text can stay on the clipboard. */ }
           if (payload?.type !== 'axonquill.selection' || payload.version !== 1) {
-            throw new Error('Copy one or more Axonquill objects before pasting onto the canvas.');
+            throw new Error('Copy one or more TenSlate objects before pasting onto the canvas.');
           }
           const next = await applyOperations(doc,msg.revision,[{op:'paste',fragment:payload.board}]);
           const existing = new Set(board.nodes.map(n => n.id));
@@ -405,9 +405,9 @@ function activate(context) {
   async function openBoard(uri) {
     if (!uri) {
       [uri] = await vscode.window.showOpenDialog({
-        title:'Open a scientific board',
+        title:'Open a TenSlate board',
         defaultUri:await boardFolder(),
-        filters:{'Axonquill board':['board.json']},
+        filters:{'TenSlate board':['board.json']},
         canSelectMany:false,
         openLabel:'Open board',
       }) ?? [];
@@ -421,7 +421,7 @@ function activate(context) {
   }
   async function createFile(board, filename) {
     const destination = await boardFolder();
-    const target = await vscode.window.showSaveDialog({title:'Create a scientific board',
+    const target = await vscode.window.showSaveDialog({title:'Create a TenSlate board',
       defaultUri:destination && vscode.Uri.joinPath(destination,filename), filters:{'JSON file':['json']}});
     if (!target) return;
     const uri = target.path.endsWith('.board.json') ? target : target.with({path:target.path.replace(/\.json$/i,'') + '.board.json'});

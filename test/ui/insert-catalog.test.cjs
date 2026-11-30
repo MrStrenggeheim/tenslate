@@ -253,7 +253,7 @@ test('custom definitions are board-local and preserve placement across acknowled
   await expect(button(dialog,'Matrix probe')).toBeVisible();
   await page.keyboard.press('Escape');
   await state(createBoard(),++revision,'A different board');
-  await expect(page.locator('#filename')).toHaveText('A different board');
+  await expect(page.locator('[data-node="ordinary"]')).toHaveCount(0);
   await page.locator('#insert').click();
   await custom.click();
   await expect(dialog.getByText('No custom blocks yet.')).toBeVisible();

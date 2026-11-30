@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Axonquill scientific board",
+  "title": "TenSlate scientific board",
   "type": "object",
   "required": ["schemaVersion", "grid", "nodes", "indices", "output", "notations"],
   "properties": {

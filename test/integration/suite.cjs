@@ -153,5 +153,5 @@ exports.run = async function () {
     'One undo did not restore and save every aligned object.');
   await checkStandaloneSources(root,run);
   await checkCustomBlockPersistence(root,run);
-  console.log('Axonquill extension host passed: transactions, undo/redo, save/reopen, selection and standalone sources.');
+  console.log('TenSlate extension host passed: transactions, undo/redo, save/reopen, selection and standalone sources.');
 };

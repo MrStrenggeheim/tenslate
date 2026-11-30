@@ -1,4 +1,4 @@
-# Editing an Axonquill board
+# Editing a TenSlate board
 
 Open [the basis expansion example](../examples/contraction.board.json) to see two tensors, an equation and an illustrative residual plot together.
 Select **W** and **A** and contract them.
@@ -46,7 +46,7 @@ The example CSV contains illustrative data.
 
 ### File source paths
 
-| `pathBase` | How Axonquill resolves `path` |
+| `pathBase` | How TenSlate resolves `path` |
 | --- | --- |
 | Omitted | From the containing workspace folder, or from the board folder when opened on its own. |
 | `workspace` | From the workspace folder that contains the board. |
@@ -123,9 +123,9 @@ Read generated axis and index IDs from the resulting document.
 | `grid` | `size` | Set pixels per cell. |
 | `leg` | `id`, optional `side,dim` | Add an open output axis. |
 | `connectEdges` | `from,to` with `node,side` and optional `axis`, optional `reuseOpen,attachment` | Join tensor edges and optionally require an explicit axis before reusing an open leg. |
-| `setDimension` | `index,dim` | Change the shared dimension across all occurrences. |
+| `setDimension` | `index,dim`, optional `expected` | Change the shared dimension across all occurrences. |
 | `setPort` | Axis ID `axis`, `port:{angle}`, `port:{side,slot}` or `null` | Pin an attachment point or return the axis to automatic placement. |
-| `setIndexLabel` | `index,label` | Change the displayed name while keeping the index ID. |
+| `setIndexLabel` | `index,label`, optional `expected` | Change the displayed name while keeping the index ID. An empty expected label matches an unnamed index. |
 | `deleteIndex` | `index` | Remove the index and each attached axis. |
 | `connect` | Axis IDs `a,b`, optional `retain:true` | Join equally sized open legs and optionally retain the result as an output. |
 | `joinIndex` | `axis,index` | Attach an open leg to an existing index of the same dimension. |

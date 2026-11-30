@@ -65,7 +65,7 @@ function register(vscode, context) {
   }
   async function listen() {
     await registry.privateDir(registry.runtimeDir());
-    if (disposed) throw new Error('Axonquill is closing.');
+    if (disposed) throw new Error('TenSlate is closing.');
     bridge = http.createServer(handle);
     await new Promise((resolve, reject) => {
       bridge.once('error',reject);
@@ -83,13 +83,13 @@ function register(vscode, context) {
       const roots = await Promise.all(folders.map(folder => fs.realpath(folder)));
       await start();
       if (!disposed) await registry.advertise(id,token,roots);
-    }).catch(error => { if (!disposed) console.warn('Axonquill MCP discovery:', error.message); });
+    }).catch(error => { if (!disposed) console.warn('TenSlate MCP discovery:', error.message); });
   }
   context.subscriptions.push({dispose() {
     disposed = true;
     bridge?.closeAllConnections();
     bridge?.close();
-    updates = updates.then(() => registry.unadvertise(id)).catch(error => console.warn('Axonquill MCP cleanup:',error.message));
+    updates = updates.then(() => registry.unadvertise(id)).catch(error => console.warn('TenSlate MCP cleanup:',error.message));
   }});
   for (const event of ['onDidChangeWorkspaceFolders','onDidGrantWorkspaceTrust']) {
     if (vscode.workspace[event]) context.subscriptions.push(vscode.workspace[event](refresh));
@@ -98,7 +98,7 @@ function register(vscode, context) {
   context.subscriptions.push(vscode.lm.registerMcpServerDefinitionProvider('axonquill.tools', {
     provideMcpServerDefinitions() {
       if (!vscode.workspace.isTrusted) return [];
-      return [new vscode.McpStdioServerDefinition('Axonquill', process.execPath,
+      return [new vscode.McpStdioServerDefinition('TenSlate', process.execPath,
         [path.join(context.extensionPath, 'vendor', 'mcp.cjs')], {ELECTRON_RUN_AS_NODE: '1'}, '2')];
     },
     async resolveMcpServerDefinition(definition) {

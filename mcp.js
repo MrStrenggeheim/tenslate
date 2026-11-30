@@ -6,7 +6,7 @@ const {discover,call} = require('./bridge-discovery');
 const {operation,catalogue,templates} = require('./mcp-operations');
 
 const version = require('./package.json').version;
-const server = new McpServer({name: 'axonquill', version});
+const server = new McpServer({name: 'axonquill', title: 'TenSlate', version});
 const cli = process.argv.slice(2);
 if (cli.length && (cli.length !== 2 || cli[0] !== '--workspace' || !cli[1])) {
   console.error('Usage: node mcp.cjs [--workspace <folder>]');
@@ -32,7 +32,7 @@ function register(name, description, inputSchema, guarded=false) {
       return {content:[{type:'text',text:JSON.stringify(result)}]};
     } catch (error) {
       const message = ['ENOENT','ECONNREFUSED','ECONNRESET'].includes(error.code)
-        ? 'Could not reach the Axonquill editor. Open a board in the registered workspace and retry.' : error.message;
+        ? 'Could not reach the TenSlate editor. Open a board in the registered workspace and retry.' : error.message;
       return {isError:true,content:[{type:'text',text:message}]};
     }
   });

@@ -18,7 +18,7 @@ async function privateDir(dir) {
   await fs.mkdir(dir, {mode:0o700, recursive:true});
   const st = await fs.lstat(dir);
   if (!st.isDirectory() || (process.platform !== 'win32' && (st.uid !== process.getuid() || (st.mode & 0o077)))) {
-    throw new Error('Axonquill needs a private runtime directory owned by the current user.');
+    throw new Error('TenSlate needs a private runtime directory owned by the current user.');
   }
 }
 
@@ -51,11 +51,11 @@ function call(record, message) {
       res.on('data', chunk => { raw += chunk; });
       res.on('error', reject);
       res.on('end', () => {
-        try { resolve(JSON.parse(raw)); } catch { reject(new Error('Invalid Axonquill editor response.')); }
+        try { resolve(JSON.parse(raw)); } catch { reject(new Error('Invalid TenSlate editor response.')); }
       });
     });
     req.on('error', reject);
-    req.setTimeout(15000, () => req.destroy(new Error('Axonquill editor response timed out.')));
+    req.setTimeout(15000, () => req.destroy(new Error('TenSlate editor response timed out.')));
     req.end(JSON.stringify(message));
   });
 }

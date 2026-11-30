@@ -2,7 +2,7 @@
   "id": "workspace-history",
   "type": "guideline",
   "title": "Keep saved history available on demand",
-  "body": "Start a saved board with history closed unless the user explicitly opened it. Label the preview state and distinguish returning to the current board from restoring a saved step. Restoration uses the document undo history.",
+  "body": "Start with history collapsed unless explicitly opened. Create a sequence by entering its name in the picker row. Enter confirms, and Escape cancels the name. Preview, return, and restore are separate actions.",
   "links": [
     "board-workspace"
   ]

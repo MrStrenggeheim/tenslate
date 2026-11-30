@@ -33,7 +33,7 @@ function agentActions(vscode, {getBoard,getSelection,sessionFor,applyOperations,
     if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace before connecting an agent.');
     if (tool==='open_board' || tool==='create_board') return boardFile(tool,args,scope);
     const session=sessionFor();
-    if (!session) throw new Error('Open an Axonquill board first.');
+    if (!session) throw new Error('Open a TenSlate board first.');
     const {doc,panel}=session;
     const snapshot=await getBoard(doc.uri);
     const {board,...meta}=snapshot;

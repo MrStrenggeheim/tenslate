@@ -2,6 +2,12 @@
 const { expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 
+async function activateHistory(frame, name) {
+  const action = frame.getByRole('button',{name,exact:true});
+  if (!await action.isVisible()) await frame.locator('#boardCommands').press('Enter');
+  await action.press('Enter');
+}
+
 async function checkKeyboard(page, frame, boardPath) {
   const original = JSON.parse(await fs.readFile(boardPath, 'utf8'));
   const initialLabel = original.nodes.find((n) => n.id === 'basis').label;
@@ -36,12 +42,10 @@ async function checkKeyboard(page, frame, boardPath) {
   await page.keyboard.press(modifier + '+z');
   await expect(display).toHaveText('First edit');
   await expect.poll(valueOnDisk).toBe('First edit');
-  await frame.locator('#boardCommands').click();
-  await frame.locator('#redo').click();
+  await activateHistory(frame,'Redo');
   await expect(display).toHaveText('Second edit');
   await expect.poll(valueOnDisk).toBe('Second edit');
-  await frame.locator('#boardCommands').click();
-  await frame.locator('#undo').click();
+  await activateHistory(frame,'Undo');
   await expect(display).toHaveText('First edit');
   await expect.poll(valueOnDisk).toBe('First edit');
   await canvas.focus();
@@ -59,6 +63,9 @@ async function checkKeyboard(page, frame, boardPath) {
   await expect.poll(() => canvas.evaluate(() => String(window.getSelection()))).toBe('');
   await canvas.press('Escape');
   await expect(frame.locator('[aria-pressed="true"][data-node]')).toHaveCount(0);
+  await expect(frame.locator('#sidebar')).toBeVisible();
+  await frame.locator('#closeSidebar').press('Enter');
+  await expect(frame.locator('#sidebar')).toBeHidden();
 }
 
-module.exports = {checkKeyboard};
+module.exports = {activateHistory, checkKeyboard};

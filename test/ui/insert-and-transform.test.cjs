@@ -99,7 +99,7 @@ for (const {mode, factorization, width} of [
 
     const latest = apply(board, [{op:'update', id:'tensor-a', changes:{label:'Renamed tensor'}}]);
     await state(latest, 2, 'Updated board');
-    await expect(page.locator('#filename')).toHaveText('Updated board');
+    await expect(tensor.locator('.node-label')).toHaveText('Renamed tensor');
     await expect(submit).toBeDisabled();
     await expect(tensor).toHaveAttribute('aria-pressed', 'true');
     const rejection = 'The board changed. Review its current state and retry.';
