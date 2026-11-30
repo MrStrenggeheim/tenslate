@@ -179,7 +179,8 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
     const anchor = await page.locator('#zoomtools').boundingBox();
     const box = await panel.boundingBox();
     assert.ok(box.y + box.height <= anchor.y && box.x >= 0 && box.x + box.width <= width);
-    assert.ok(Math.abs(box.x-anchor.x) < 1 && Math.abs(box.width-anchor.width) < 1);
+    assert.ok(Math.abs(box.x - anchor.x) < 1, `Left edges differ at ${width}px`);
+    assert.ok(Math.abs((box.x + box.width) - (anchor.x + anchor.width)) < 1, `Right edges differ at ${width}px`);
     const settings = await panel.locator('#canvasSettings').boundingBox();
     const sliderBox = await percent.boundingBox();
     assert.ok(sliderBox.y >= settings.y + settings.height);

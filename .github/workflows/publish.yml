@@ -50,6 +50,10 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Install Chromium for editor UI tests
+        run: ./node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Verify editor UI journeys
+        run: npm run test:ui
       - run: npm run package
       - name: Publish the VSIX using the Marketplace policy
         env:

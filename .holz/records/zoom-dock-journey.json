@@ -1,0 +1,19 @@
+{
+  "id": "zoom-dock-journey",
+  "type": "scenario",
+  "title": "Verify both edges of the Zoom popup",
+  "body": "Open the Zoom popup with the keyboard and compare both horizontal edges with the dock at viewport widths of 320, 680, and 1120 px.",
+  "files": [
+    "media/editor.html",
+    "media/editor.css",
+    "media/editor.js",
+    "test/ui/view-and-recents.test.cjs"
+  ],
+  "command": [
+    "node",
+    "--test",
+    "--test-name-pattern=^Zoom slider applies live changes, aligns with the toolbar, and keeps framing actions$",
+    "test/ui/view-and-recents.test.cjs"
+  ],
+  "links": ["zoom-dock-alignment"]
+}

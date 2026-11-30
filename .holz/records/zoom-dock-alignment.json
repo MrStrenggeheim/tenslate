@@ -1,0 +1,13 @@
+{
+  "id": "zoom-dock-alignment",
+  "type": "rule",
+  "title": "Align the Zoom popup with the navigation dock",
+  "scope": "The Zoom popup above the canvas navigation dock at every supported viewport width.",
+  "body": "The Zoom popup shares both horizontal edges with the canvas navigation dock.",
+  "why": ["Keep the popup visibly attached to its dock as the controls reflow."],
+  "check": {
+    "kind": "scenario",
+    "id": "zoom-dock-journey"
+  },
+  "links": ["zoom-popup", "navigation-dock", "zoom-dock-journey"]
+}

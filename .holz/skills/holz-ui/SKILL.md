@@ -44,10 +44,26 @@ Use applicable accessibility requirements throughout.
 When a personal treatment conflicts with an approved project choice, follow the project choice within its scope and explain the difference.
 A reviewed screen becomes a reusable personal preference only through an explicit choice.
 
+## Capture a reusable correction
+
+In an initialized project, record an explicit owner correction when it sets behavior for future edits or across usages.
+Update the existing project record for the same choice when possible.
+Keep one-off styling changes in the current task.
+
+Write the expected behavior, affected scope, and any exceptions.
+Link the rule to the relevant components and give each component its source file and stable selector.
+Reuse the shortest existing check that proves the behavior.
+If a browser test measures the behavior, link its scenario from the rule and set `"check": {"kind": "scenario", "id": "<scenario-id>"}`.
+Keep the scenario's command focused and include the relevant source and test paths in its `files`.
+
+For example, “match the dock width again” can become a rule that the zoom popup shares both horizontal edges with the navigation dock across supported widths.
+Link it to the popup and dock and to the existing browser assertion that compares their bounds.
+
 ## Use an available CLI
 
 - Run `holz guide "<task>"` or `holz context "<intent, role or file>"` before editing and `holz audit` to inspect observed differences.
 - Use `holz review` for unresolved visual alternatives. Its first stdout line is the review URL. Subsequent decision lines are JSON objects with `event`, `lifetime` and `decision`.
 - Retain the selected decision receipt for the current task. Pass its single JSON line on stdin to `holz check --decision -` for a visual check. Supply `--route URL` for a one-off scripted page.
 - In a configured project, use `holz list decision` or `holz get ID` for full scope. Link affected records with `holz put record.json`.
-- Run `holz check --changed` during implementation and `holz check --visual --run` for the project handoff. Inspect the result of `holz snapshot ID` and seek acceptance of the visual difference before `holz approve ID`.
+- Run `holz check --changed` during implementation to verify record links and check wiring. At handoff, run `holz check --changed --run` for affected scenarios or `holz check --run` for all registered scenarios.
+- Add `--visual` when verifying saved review decisions or approved baselines. Inspect the result of `holz snapshot ID` and seek acceptance of the visual difference before `holz approve ID`.

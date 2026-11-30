@@ -1,0 +1,12 @@
+{
+  "id": "zoom-popup",
+  "type": "component",
+  "title": "Zoom popup",
+  "role": "Zoom options",
+  "aliases": ["zoom menu", "canvas settings"],
+  "file": "media/editor.html",
+  "files": ["media/editor.css", "media/editor.js"],
+  "selector": "#zoomOptions",
+  "body": "The dock's Zoom button opens canvas settings and the live zoom slider.",
+  "links": ["zoom-dock-alignment", "navigation-dock"]
+}

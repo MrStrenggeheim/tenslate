@@ -1,0 +1,11 @@
+{
+  "id": "navigation-dock",
+  "type": "component",
+  "title": "Canvas navigation dock",
+  "role": "Canvas navigation",
+  "file": "media/editor.html",
+  "files": ["media/editor.css", "media/editor.js"],
+  "selector": "#zoomtools",
+  "body": "The canvas dock groups Select, Pan, Zoom, and Fit.",
+  "links": ["zoom-dock-alignment", "zoom-popup"]
+}
