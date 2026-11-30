@@ -78,7 +78,7 @@ Use **Insert → Components → Tensor** for a scalar, vector, matrix, order-3 t
 
 ## Draw a quantum circuit
 
-Search **Insert** for **Quantum teleportation example** to see a complete worked circuit or **Blank quantum circuit** to start with two qubit wires.
+Choose **Quantum teleportation** under **Examples** to see a complete worked circuit or **Quantum circuit** under **Components** to start with two qubit wires.
 Select a circuit and hover over a free qubit slot to place a gate.
 With the keyboard, Tab to the first free slot, use the arrow keys to find another, and press Enter to open the gate picker.
 Double-click a circuit, gate, column, or wire label to edit it in place, or focus it and press **F2**.

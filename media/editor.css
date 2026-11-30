@@ -920,6 +920,7 @@ dialog::backdrop {
 .insert-catalog summary { cursor: pointer; }
 .insert-catalog .tensor-family svg:last-child { margin-left: auto; width: 14px; }
 .insert-catalog .insert-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.insert-catalog .insert-grid:not([hidden]) + .insert-grid:not([hidden]) { margin-top: 6px; }
 .insert-catalog .insert-grid button { overflow-wrap: anywhere; }
 .insert-catalog #catalog-custom .insert-grid { grid-template-columns: minmax(0, 1fr); }
 .insert-catalog .catalog-manage-row {
@@ -935,7 +936,6 @@ dialog::backdrop {
   padding: 0;
   justify-content: center;
 }
-.insert-catalog .catalog-usage { grid-column: 1 / -1; color: var(--muted); }
 .insert-catalog .catalog-footer { margin-top: 8px; }
 .catalog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 .catalog-actions .danger, .catalog-error { color: var(--alert); }

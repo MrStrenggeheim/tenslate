@@ -312,7 +312,7 @@ test('Insert opens a real teleportation circuit and edits classical feed-forward
   await page.locator('#insert').click();
   const insert = page.getByRole('dialog', {name:'Insert',exact:true});
   await insert.getByRole('searchbox').fill('example circuit');
-  await insert.getByRole('button', {name:'Quantum teleportation example',exact:true}).click();
+  await insert.getByRole('button', {name:'Quantum teleportation',exact:true}).click();
   const insertion = (await editor.take('apply')).operations;
   assert.equal(insertion[0].template, 'circuit');
   await editor.edit(insertion);

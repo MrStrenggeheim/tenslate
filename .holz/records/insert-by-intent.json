@@ -2,7 +2,7 @@
   "id": "insert-by-intent",
   "type": "pattern",
   "title": "Choose what to add to a board",
-  "body": "Group object families under Components, worked starting points under Examples, and editable board-local tensor definitions under Custom blocks. Browse by collection and search all collections, including tensor presets.",
+  "body": "Group object families under Components, worked starting points under Examples, and editable board-local tensor definitions under Custom blocks. Use the selected tab as the collection heading while browsing. Label collections in search results where tabs are hidden. Show General tensor and presets in one list.",
   "why": [
     "Keep the first view small and make known components available in one search.",
     "Protect live and saved instances when managing definitions."

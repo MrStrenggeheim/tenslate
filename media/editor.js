@@ -53,7 +53,7 @@
     tucker: 'Tucker',
     cp: 'CP decomposition',
     mera: 'MERA',
-    circuit: 'Quantum teleportation example',
+    circuit: 'Quantum teleportation',
   };
   const recentInsertLimit = 5;
   let recentInserts = Array.isArray(prior.recentInserts)
@@ -1154,6 +1154,7 @@
       tabs.setAttribute('aria-label','Component catalog');
       const panels = new Map();
       const tabButtons = new Map();
+      const searchHeadings = new Map();
       let activeTab = initialTab;
       for (const [id,label] of [['components','Components'],['examples','Examples'],['custom','Custom blocks']]) {
         const tab = button(label,() => { activeTab = id; updateResults(); },'catalog-tab');
@@ -1166,6 +1167,9 @@
         panel.id = 'catalog-' + id;
         panel.setAttribute('role','tabpanel');
         panel.setAttribute('aria-labelledby',tab.id);
+        const heading = html('h3','group-title',label);
+        panel.append(heading);
+        searchHeadings.set(id,heading);
         panels.set(id,panel);
       }
       const results = html('div','catalog-results');
@@ -1185,41 +1189,41 @@
       const groups = [];
       const entriesByKey = new Map();
       const words = (text) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      function choices(panelId, title, entries, category) {
+      function choices(panelId, entries, searchTerms = '') {
         const panel = panels.get(panelId);
-        const heading = html('h3', 'group-title', title);
-        panel.append(heading);
         const list = html('div', 'insert-grid');
         const items = [];
-        if (category) groups.push({panelId,heading,list,items});
         panel.append(list);
         for (const entry of entries) {
-          const [id, label, ico, fn, style, aliases = ''] = entry;
-          if (category) entriesByKey.set(category + ':' + id, entry);
+          const [key, label, ico, fn, style, aliases = ''] = entry;
+          const id = key.slice(key.indexOf(':') + 1);
+          entriesByKey.set(key, entry);
           const b = button(label, () => {
             close();
             fn(id);
           });
           const glyph = icon(ico);
-          items.push({button:b, terms:words([title, id, label, aliases].join(' '))});
+          items.push({button:b, terms:words([searchHeadings.get(panelId).textContent, searchTerms, id, label, aliases].join(' '))});
           if (style) {colors(glyph, style); glyph.classList.add('notation-icon');}
           b.prepend(glyph);
           list.append(b);
         }
-        return {heading,list,items};
+        return {panelId,list,items};
       }
-      const ordinary = choices('components','Tensor', [
-        [
-          'tensor',
-          'General tensor',
-          'network',
+      const tensors = choices('components', [
+        ['object:tensor', 'General tensor', 'network',
           kind => apply([{op:'add', kind, id:insertId(), ...(anchor || place())}],
-            {selectNew:true, insertKey:'object:' + kind}),
-        ],
-      ], 'object');
-      const objects = choices('components','Objects', [
+            {selectNew:true, insertKey:'object:' + kind})],
+        ...Object.entries(notation.primitives).map(([id, primitive]) => {
+          const style = notation.appearance({notation:primitive.role,axes:[]},undefined,board.tensorShape);
+          return ['primitive:' + id, primitive.label, style.shape, () =>
+            apply([{op:'primitive', name:id, id:insertId(), ...(anchor || place())}],
+              {selectNew:true, insertKey:'primitive:' + id}), style, primitive.symbol + ' ' + primitive.role];
+        }),
+      ], 'Tensor');
+      const objects = choices('components', [
         [
-          'note',
+          'object:note',
           'Note',
           'note',
           (kind) => {
@@ -1238,46 +1242,40 @@
           undefined,
           'markdown text math equation latex',
         ],
-        ['plot', 'Plot from data', 'plot', kind => insertFile(kind,anchor)],
-        ['code', 'Code reference', 'code', kind => insertFile(kind,anchor)],
-        ['circuit', 'Blank quantum circuit', 'layers',
+        ['object:plot', 'Plot from data', 'plot', kind => insertFile(kind,anchor)],
+        ['object:code', 'Code reference', 'code', kind => insertFile(kind,anchor)],
+        ['object:circuit', 'Quantum circuit', 'layers',
           kind => apply([{op:'add',kind,id:insertId(), ...(anchor || place())}], {selectNew:true,fit:true,insertKey:'object:' + kind}),
           undefined, 'qubit gate wire'],
-      ], 'object');
-      choices(
+      ], 'Objects');
+      const examples = choices(
         'examples',
-        'Worked examples',
         Object.entries(templates).map(([id, name]) => [
-          id,
+          'template:' + id,
           name,
           ['mps', 'mpo'].includes(id) ? 'mps' : icons[id] ? id : 'layers',
           id => insertTemplate(id,anchor),
           undefined,
           id === 'circuit' ? 'template quantum circuit bell pair qubit measurement' : 'network template',
         ]),
-        'template',
+        'Worked example',
       );
-      const variants = choices('components','Tensor variants', Object.entries(notation.primitives).map(([id, primitive]) => {
-        const style = notation.appearance({notation:primitive.role,axes:[]},undefined,board.tensorShape);
-        return [id, primitive.label, style.shape, () =>
-          apply([{op:'primitive', name:id, id:insertId(), ...(anchor || place())}],
-            {selectNew:true, insertKey:'primitive:' + id}), style, primitive.symbol + ' ' + primitive.role];
-      }), 'primitive');
       const customs = (board.notations || []).map((n) => [
-        n.id,
+        'notation:' + n.id,
         n.label,
         n.shape === 'polygon' ? 'network' : n.shape,
         kind => apply([{op:'add', kind, id:insertId(), label:n.label, ...(anchor || place())}],
           {selectNew:true, insertKey:'notation:' + kind}),
         undefined, [n.shape,n.role].filter(Boolean).join(' '),
       ]);
-      const customList = customs.length && choices('custom','Custom tensor blocks', customs, 'notation');
+      const customList = customs.length && choices('custom', customs, 'Tensor');
+      groups.push(tensors,objects,examples);
+      if (customList) groups.push(customList);
       const recents = recentInserts.map(key => entriesByKey.get(key)).filter(Boolean);
-      const recent = recents.length ? choices('components','Recent', recents) : undefined;
       const componentPanel = panels.get('components');
       const history = html('details', 'catalog-history');
-      if (recent) {
-        recent.heading.remove();
+      if (recents.length) {
+        const recent = choices('components',recents);
         history.append(html('summary','','Recent inserts'), recent.list);
         componentPanel.append(history);
       }
@@ -1286,12 +1284,12 @@
       const family = button('Tensor', () => {
         browsingTensors = true;
         updateResults();
-        ordinary.items[0].button.focus();
+        tensors.items[0].button.focus();
       }, 'tensor-family');
       family.prepend(icon('network'));
       family.append(icon('next'));
-      family.setAttribute('aria-controls','tensor-variants');
-      variants.list.id = 'tensor-variants';
+      family.setAttribute('aria-controls','catalog-tensors');
+      tensors.list.id = 'catalog-tensors';
       objects.list.prepend(family);
       const back = button('Back to components', leaveTensors, 'catalog-back');
       back.prepend(icon('back'));
@@ -1326,12 +1324,7 @@
         const {liveInstances,savedInstances} = notation.notationUsage(board,definition.id);
         remove.disabled = Boolean(liveInstances || savedInstances);
         row.append(insert,edit,remove);
-        if (remove.disabled) {
-          const reason = html('small','catalog-usage',
-            'In use · ' + liveInstances + ' on canvas · ' + savedInstances + ' in saved steps');
-          remove.title = reason.textContent;
-          row.append(reason);
-        }
+        if (remove.disabled) remove.title = 'This block is in use on the canvas or in a saved step.';
       }
       results.append(noMatches);
       function showTab(id) {
@@ -1345,20 +1338,22 @@
       }
       function updateResults() {
         const query = words(search.value);
-        let any = false;
-        const searching = query.length > 0;
+        const searching = Boolean(query.length);
+        const matchedPanels = new Set();
         history.hidden = searching || browsingTensors;
-        for (const {panelId,heading,list,items} of groups) {
+        for (const {panelId,list,items} of groups) {
           for (const {button,terms} of items)
             button.hidden = !query.every(word => terms.some(term => term.startsWith(word)));
-          heading.hidden = list.hidden = items.every(item => item.button.hidden);
-          if (!list.hidden) any = true;
-          if (query.length) panels.get(panelId).hidden = false;
+          list.hidden = items.every(item => item.button.hidden);
+          if (!list.hidden) matchedPanels.add(panelId);
         }
-        if (!query.length) showTab(activeTab);
+        for (const [id,heading] of searchHeadings) {
+          heading.hidden = !searching;
+          if (searching) panels.get(id).hidden = !matchedPanels.has(id);
+        }
         if (!searching) {
-          ordinary.list.hidden = variants.heading.hidden = variants.list.hidden = !browsingTensors;
-          ordinary.heading.hidden = objects.heading.hidden = true;
+          showTab(activeTab);
+          tensors.list.hidden = !browsingTensors;
           objects.list.hidden = browsingTensors;
         }
         family.hidden = searching || browsingTensors;
@@ -1366,8 +1361,8 @@
         family.setAttribute('aria-expanded',String(browsingTensors));
         empty.hidden = searching || Boolean(customs.length);
         tabs.hidden = searching || browsingTensors;
-        panels.get('custom').querySelectorAll('.catalog-manage-row .square,.catalog-footer').forEach(item => item.hidden = Boolean(query.length));
-        noMatches.hidden = !searching || any;
+        customPanel.querySelectorAll('.catalog-manage-row .square,.catalog-footer').forEach(item => item.hidden = searching);
+        noMatches.hidden = !searching || Boolean(matchedPanels.size);
       }
       updateResults();
       search.addEventListener('input', updateResults);

@@ -18,7 +18,7 @@ test('Insert finds note aliases and MPO, then focuses the acknowledged note', as
   await expect(search).toHaveAccessibleName('Find an item to insert');
   await expect(dialog.getByRole('tab', {name:'Components'})).toHaveAttribute('aria-selected', 'true');
   await dialog.getByRole('tab',{name:'Examples'}).click();
-  await expect(dialog.getByRole('heading',{name:'Worked examples'})).toBeVisible();
+  await expect(dialog.getByRole('tabpanel',{name:'Examples'}).getByRole('heading')).toHaveCount(0);
   await expect(dialog.getByRole('tabpanel',{name:'Examples'}).getByRole('button',{name:'Matrix product operator'})).toBeVisible();
   await dialog.getByRole('tab',{name:'Custom blocks'}).click();
   await expect(dialog.getByRole('button',{name:'New custom block'})).toBeVisible();

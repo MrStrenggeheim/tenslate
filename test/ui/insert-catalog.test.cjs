@@ -56,24 +56,29 @@ for (const viewport of [{width:360,height:640}, {width:680,height:560}]) {
     await open.press('Enter');
     await expect(dialog.getByRole('tab')).toHaveText(['Components','Examples','Custom blocks']);
     await expect(tab(dialog,'Components')).toHaveAttribute('aria-selected','true');
+    await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
     const choices = dialog.locator('.insert-grid').getByRole('button');
-    await expect(choices).toHaveText(['Tensor','Note','Plot from data','Code reference','Blank quantum circuit']);
+    await expect(choices).toHaveText(['Tensor','Note','Plot from data','Code reference','Quantum circuit']);
     await expectFit(dialog);
     const tensor = button(dialog,'Tensor');
     await tensor.press('Enter');
     await expect(button(dialog,'General tensor')).toBeFocused();
     await expect(choices).toHaveCount(10);
+    await expect(dialog.locator('.insert-grid:visible')).toHaveCount(1);
+    await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
     for (const name of ['Matrix','Scalar','Unitary']) await expect(button(dialog,name)).toBeVisible();
     await expectFit(dialog);
     await button(dialog,'Back to components').press('Enter');
     await expect(tensor).toBeFocused();
     await tab(dialog,'Components').press('ArrowRight');
     await expect(tab(dialog,'Examples')).toHaveAttribute('aria-selected','true');
-    await expect(button(dialog,'Quantum teleportation example')).toBeVisible();
+    await expect(button(dialog,'Quantum teleportation')).toBeVisible();
+    await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
     await expectFit(dialog);
     await tab(dialog,'Examples').press('ArrowRight');
     await expect(tab(dialog,'Custom blocks')).toHaveAttribute('aria-selected','true');
     await expect(button(dialog,'Edit Matrix probe')).toBeVisible();
+    await expect(dialog.getByRole('tabpanel').getByRole('heading')).toHaveCount(0);
     await expectFit(dialog);
     await button(dialog,'New custom block').press('Enter');
     const form = page.getByRole('dialog',{name:'New custom block'});
@@ -93,6 +98,8 @@ test('one query finds a tensor variant, network example and board-local block', 
   const dialog = catalog(page);
   const search = dialog.getByRole('searchbox', {name:'Find an item to insert'});
   await search.fill('matrix');
+  await expect(dialog.getByRole('tabpanel').getByRole('heading'))
+    .toHaveText(['Components','Examples','Custom blocks']);
   for (const name of ['Matrix','Matrix product operator','Matrix probe']) {
     await expect(button(dialog,name)).toBeVisible();
   }
@@ -168,7 +175,7 @@ test('custom definitions are board-local and preserve placement across acknowled
   const anchor = await rightClickBlank(page,board.grid,.18);
   await custom.click();
   await expect(button(dialog,'Delete Matrix probe')).toBeDisabled();
-  await expect(dialog.getByText(/1 in saved steps/)).toBeVisible();
+  await expect(dialog.getByText(/in saved steps/)).toHaveCount(0);
   await button(dialog,'New custom block').click();
   const create = page.getByRole('dialog',{name:'New custom block'});
   const name = create.getByRole('textbox',{name:'Display name'});
@@ -223,7 +230,7 @@ test('custom definitions are board-local and preserve placement across acknowled
   await page.locator('#insert').click();
   await custom.click();
   await expect(button(dialog,'Delete Boundary operator')).toBeDisabled();
-  await expect(dialog.getByText(/1 on canvas/)).toBeVisible();
+  await expect(dialog.getByText(/on canvas/)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await acknowledge([{op:'delete',ids:[node.id]}]);
   await page.locator('#insert').click();
