@@ -81,6 +81,11 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
       await input.press('Escape');
       await expect(trigger).toBeFocused();
       await expect(choice).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      const inspect = button(page,'Inspect board');
+      await expect(inspect).toBeFocused();
+      await inspect.press('Enter');
       assert.deepEqual(writes,[]);
     }
     await trigger.click();

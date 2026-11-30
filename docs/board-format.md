@@ -19,7 +19,8 @@ Undo restores the two tensors and their original positions.
 | `sequences` | Optional named sequences with saved frames and a current position. |
 
 Store each object's position and size as integer cell counts in `x`, `y`, `w` and `h`.
-A 3-by-5 component on the default 32-pixel grid occupies 96 by 160 pixels.
+New boards use a 24-pixel grid, so a 3-by-5 component occupies 72 by 120 pixels at 100% zoom.
+Existing boards use the grid size saved in their JSON.
 Changing the grid size preserves every object's cell coordinates.
 
 Each tensor's `axes` array records axis order.

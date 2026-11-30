@@ -2,7 +2,7 @@
   "id": "board-workspace",
   "type": "pattern",
   "title": "Read the scientific board before opening an editor",
-  "body": "Place Insert at the start of the document bar with direct selection actions beside it. Expose Undo and Redo when space permits. Keep inspector visibility under manual control, including on deselection. Edit opens Properties and X or Inspect closes it. In compact views use a bottom sheet. Restore automatic framing only while the user has kept that view.",
+  "body": "Show the board name between its mark and Insert, omitting the .board.json suffix. Put selection actions beside Insert and expose Undo and Redo when space permits. A sidebar opened through Inspect persists across deselection. A sidebar opened for editing closes on deselection. Escape closes either sidebar after any active inline edit or popover handles Escape. Use a bottom sheet in compact views and restore automatic framing only while the user has kept that view.",
   "why": [
     "Preserve the scientific relationship between a tensor, its neighbors, and its measurements during inspection."
   ],

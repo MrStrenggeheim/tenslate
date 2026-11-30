@@ -62,10 +62,9 @@ async function checkKeyboard(page, frame, boardPath) {
   await expect(frame.locator('[aria-pressed="true"][data-node]')).toHaveCount(original.nodes.length);
   await expect.poll(() => canvas.evaluate(() => String(window.getSelection()))).toBe('');
   await canvas.press('Escape');
-  await expect(frame.locator('[aria-pressed="true"][data-node]')).toHaveCount(0);
-  await expect(frame.locator('#sidebar')).toBeVisible();
-  await frame.locator('#closeSidebar').press('Enter');
   await expect(frame.locator('#sidebar')).toBeHidden();
+  await canvas.press('Escape');
+  await expect(frame.locator('[aria-pressed="true"][data-node]')).toHaveCount(0);
 }
 
 module.exports = {activateHistory, checkKeyboard};

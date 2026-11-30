@@ -264,19 +264,22 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
     assert.equal(drawerBounds.x + drawerBounds.width, stage.right);
     assert.equal(drawerBounds.y + drawerBounds.height, stage.bottom);
     await expect(properties).toHaveAttribute('aria-pressed', 'true');
-    await drawer.getByRole('textbox',{name:'Label',exact:true}).press('Escape');
-    await expect(drawer).toBeVisible();
-    await canvas.press('Escape');
-    await expect(drawer).toBeVisible();
+    await canvas.click({position:{x:1,y:1}});
+    await expect(drawer).toBeHidden();
     await expect(node).toHaveAttribute('aria-pressed','false');
-    await expect(drawer).toContainText('Select one canvas object or index');
     assert.deepEqual(await view(), initialView);
 
     await node.press('Enter');
-    await expect(drawer.getByRole('textbox',{name:'Label',exact:true})).toBeVisible();
+    await toggle.press('Enter');
     await canvas.click({position:{x:1,y:1}});
     await expect(node).toHaveAttribute('aria-pressed','false');
-    await expect(drawer).toBeVisible();
+    await expect(drawer).toContainText('Select one canvas object or index');
+    await node.press('Enter');
+    await node.press('F2');
+    await expect(drawer.getByRole('textbox',{name:'Label',exact:true})).toBeFocused();
+    await canvas.click({position:{x:1,y:1}});
+    await expect(node).toHaveAttribute('aria-pressed','false');
+    await expect(drawer.getByText('Select one canvas object or index', {exact:false})).toBeVisible();
     await toggle.press('Enter');
     await expect(drawer).toBeHidden();
     await node.press('Enter');
@@ -305,6 +308,32 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
     assert.deepEqual(await view(), fittedView);
     assert.deepEqual(editor.operations(), []);
   }
+});
+
+test('Transient properties close on deselection and Escape restores keyboard focus', async t => {
+  const board = apply(createBoard(), [{op:'add',id:'a',label:'Original'}]);
+  const {page,operations} = await openEditor(t,board);
+  const node = page.locator('[data-node="a"]');
+  const drawer = page.locator('#sidebar');
+  const label = drawer.getByRole('textbox',{name:'Label',exact:true});
+  const canvas = page.locator('#canvas');
+  for (const open of [async () => { await node.click(); await node.press('F2'); }, () => node.dblclick()]) {
+    await open();
+    await expect(label).toBeFocused();
+    await canvas.click({position:{x:1,y:1}});
+    await expect(node).toHaveAttribute('aria-pressed','false');
+    await expect(drawer).toBeHidden();
+  }
+  await node.click();
+  await node.press('F2');
+  await label.fill('Discard');
+  await page.keyboard.press('Escape');
+  await expect(label).toHaveValue('Original');
+  await expect(label).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(node).toBeFocused();
+  assert.deepEqual(operations(),[]);
 });
 
 test('Circuit placement keeps dense slots distinct and skips occupied qubits and columns beyond the limit', async t => {
@@ -572,19 +601,30 @@ test('a new parallel bond keeps the original bond and its Auto angles in place',
   await expect(bond).not.toHaveAttribute('d',initial);
 });
 
-test('The header leaves the filename to the editor tab and moves history at 660 px', async t => {
+test('The header shows the board name between the logo and Insert and moves history at 660 px', async t => {
   const board = createBoard();
   const editor = await openEditor(t,board);
   const {page} = editor;
   const header = page.locator('header');
   const trigger = header.getByRole('button',{name:'Board commands'});
   const panel = page.getByRole('dialog',{name:'Board commands'});
-  await expect(header.getByRole('img',{name:'TenSlate',exact:true})).toBeVisible();
-  await expect(header).not.toContainText('Test board');
+  const logo = header.getByRole('img',{name:'TenSlate',exact:true});
+  const title = header.locator('#boardTitle');
+  const insert = header.getByRole('button',{name:'Insert',exact:true});
+  const name = 'Experiment 2.board.json with a long descriptive name';
+  await expect(title).toHaveText('Test board');
+  await editor.send({type:'state',board,revision:2,filename:name + '.board.json'});
+  await expect(title).toHaveText(name);
 
-  for (const width of [661,660,1120]) {
+  for (const width of [320,661,660,1120]) {
     const compact = width <= 660;
     await page.setViewportSize({width,height:560});
+    const [brandBox,titleBox,insertBox,commandsBox] = await Promise.all(
+      [logo,title,insert,trigger].map(control => control.boundingBox()));
+    assert.ok(titleBox.width > 0 && brandBox.x + brandBox.width <= titleBox.x);
+    assert.ok(titleBox.x + titleBox.width <= insertBox.x);
+    assert.ok(commandsBox.x + commandsBox.width <= width);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
     const toolbar = header.getByRole('group',{name:'History',exact:true});
     if (!compact) {
       for (const name of ['Undo','Redo']) {

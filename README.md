@@ -43,9 +43,11 @@ Drag across empty canvas to select an area; hold Shift to add another area.
 Right-click a tensor, a selection or an index for its actions.
 Select an object to see its actions beside **Insert**.
 Select multiple objects to align them or distribute their spacing in whole grid cells.
-A click selects an object. An open inspector follows the selection and stays open when you deselect.
+A click selects an object.
 Choose **Edit**, double-click the object, or press **F2** to edit it.
-Close the inspector with its close button or **Inspect**.
+An inspector opened for an edit closes when you deselect.
+Open **Inspect** to keep the sidebar available between selections.
+Press **Escape**, click **×**, or toggle **Inspect** to close it.
 Open **Geometry** in Properties for exact position and size fields.
 On narrow screens, Properties opens as a bottom sheet.
 If opening Properties would obscure an otherwise fully visible diagram, the editor makes room for it.

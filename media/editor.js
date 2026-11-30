@@ -2036,6 +2036,10 @@
     const scroll = inspector.hidden || $('sidebar').hidden ? sidebarScroll.inspector : inspector.scrollTop;
     const active = document.activeElement;
     const activeRow = active?.closest('.index-row');
+    if (editOrigin && !selection.size && !selectedIndex) {
+      if (sidebar.contains(active)) canvas.focus({preventScroll:true});
+      editOrigin = undefined;
+    }
     renderProperties();
     updateSidebar();
     if (!inspector.hidden) {
@@ -2147,7 +2151,7 @@
             event.stopPropagation();
             field.blur();
             field.focus();
-          } else if (event.key === 'Escape') {
+          } else if (event.key === 'Escape' && (field.value !== String(value) || !field.validity.valid)) {
             event.stopPropagation();
             field.value = value;
             field.setCustomValidity('');
@@ -3371,8 +3375,8 @@
   function updateSidebar(explicitEdit = false) {
     const wasEditing = !inspector.hidden;
     const hasProperties = selection.size === 1 || !!selectedIndex;
-    const view = sidebarTab ?? (currentSequence() || !hasProperties ? 'sequences' : 'properties');
-    const open = !!board && !invalid && !!sidebarOpen;
+    const view = editOrigin ? 'properties' : sidebarTab ?? (currentSequence() || !hasProperties ? 'sequences' : 'properties');
+    const open = !!board && !invalid && !!(sidebarOpen || editOrigin);
     const panel = $('sequencePanel');
     const switched = sidebar.hidden || panel.hidden !== (view !== 'sequences');
     sidebar.hidden = !open;
@@ -3391,6 +3395,7 @@
   function toggleSidebar() {
     rememberSidebarScroll();
     const origin = !inspector.hidden && editOrigin;
+    editOrigin = undefined;
     sidebarOpen = sidebar.hidden;
     if (sidebarOpen && selectedIndex && !selection.size) {
       sidebarTab = 'properties';
@@ -3399,7 +3404,7 @@
       if (indices) indices.open = true;
     }
     if (!sidebarOpen) {
-      sidebarTab = inspector.hidden ? 'sequences' : 'properties';
+      if (!origin) sidebarTab = inspector.hidden ? 'sequences' : 'properties';
       closeSequencePopup();
       sequenceRename?.finish(false,false);
       exitSequencePreview();
@@ -3415,7 +3420,6 @@
       (sidebarOpen ? (inspector.hidden ? $('showSequences') : $('showProperties')) : $('sequence'))
         .focus({preventScroll:true});
     }
-    editOrigin = undefined;
   }
   function sidebarView(view, origin) {
     rememberSidebarScroll();
@@ -3424,9 +3428,11 @@
       sequenceRename?.finish(false,false);
       exitSequencePreview();
     }
-    sidebarTab = view;
     editOrigin = origin;
-    sidebarOpen = true;
+    if (!origin) {
+      sidebarTab = view;
+      sidebarOpen = true;
+    }
     renderSequences();
     updateSidebar(view === 'properties');
     saveView();
@@ -3648,7 +3654,9 @@
     documentAction(action);
   });
   document.addEventListener('keydown', (e) => {
-    if (e.defaultPrevented || !board || invalid || $('popup').open || e.target.closest?.('input,textarea,select') || e.altKey)
+    const sidebarEscape = e.key === 'Escape' && sidebar.contains(e.target);
+    if (e.defaultPrevented || e.isComposing || !board || invalid || $('popup').open ||
+        (!sidebarEscape && e.target.closest?.('input,textarea,select')) || e.altKey)
       return;
     const key = e.key.toLowerCase(),
       mod = e.ctrlKey || e.metaKey;
@@ -3775,6 +3783,9 @@
         notice('Connection canceled.');
         draw();
         properties();
+      } else if (!sidebar.hidden) {
+        toggleSidebar();
+        return;
       } else selected([]);
       canvas.focus();
       return;
@@ -3854,6 +3865,11 @@
     const m = e.data;
     if ((m.type === 'state' && m.revision !== revision) || m.type === 'error') hideMenu(true);
     if (m.type === 'state') {
+      if (typeof m.filename === 'string') {
+        const title = m.filename.replace(/\.board\.json$/i, '') || 'Untitled';
+        $('boardTitle').textContent = title;
+        $('boardTitle').title = title;
+      }
       noteCache.clear();
       const active = document.activeElement;
       const fieldFocus = inspector.contains(active) && active.dataset.key && {
@@ -3989,6 +4005,7 @@
         rememberSidebarScroll();
         exitSequencePreview();
         if (v.sequenceId !== undefined) sequenceId=v.sequenceId;
+        editOrigin = undefined;
         sidebarOpen=v.sequenceOpen ?? true;
         if (sidebarOpen) sidebarTab = 'sequences';
         renderSequences();
