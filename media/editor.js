@@ -45,18 +45,27 @@
   const icons = {
     ...window.AxonquillIcons,
     align: [['path', {d:'M3 3v18M7 6h13v4H7zM7 14h8v4H7z'}]],
+    // Miniature network diagrams use the same 24-unit grid as the toolbar icons.
+    mpsChain: [['path', {d:'M6 11h4m4 0h4M4 13v5m8-5v5m8-5v5'}],
+      ...[4,12,20].map(cx => ['circle',{cx,cy:11,r:2}])],
+    mpoChain: [['path', {d:'M6 12h4m4 0h4M4 4v5m8-5v5m8-5v5M4 15v5m8-5v5m8-5v5'}],
+      ...[4,12,20].map(cx => ['path',{d:'M'+cx+' 9l3 3-3 3-3-3z'}])],
+    tuckerCore: [['path',{d:'M8 8h8v8H8zM12 8V3m0 13v5M8 12H3m13 0h5'}]],
+    copyCore: [['path',{d:'M5 5l14 14M5 19L19 5'}],
+      ['circle',{cx:12,cy:12,r:3,fill:'currentColor'}]],
+    meraLayer: [['path',{d:'M2 4h7L5.5 10zM15 4h7l-3.5 6zM5.5 10l4 4m9-4-4 4M12 12l4 4-4 4-4-4zM10 18l-2 4m6-4 2 4'}]],
   };
   const notation = window.AxonquillNotation;
   const templates = {
-    mps: 'Matrix product state',
-    mpo: 'Matrix product operator',
-    peps: 'PEPS lattice',
-    ttn: 'Tree tensor network',
-    ring: 'Tensor ring',
-    tucker: 'Tucker',
-    cp: 'CP decomposition',
-    mera: 'MERA',
-    circuit: 'Quantum teleportation',
+    mps: ['Matrix product state','mpsChain'],
+    mpo: ['Matrix product operator','mpoChain'],
+    peps: ['PEPS lattice','peps'],
+    ttn: ['Tree tensor network','ttn'],
+    ring: ['Tensor ring','ring'],
+    tucker: ['Tucker','tuckerCore'],
+    cp: ['CP decomposition','copyCore'],
+    mera: ['MERA','meraLayer'],
+    circuit: ['Quantum teleportation','layers'],
   };
   const recentInsertLimit = 5;
   let recentInserts = Array.isArray(prior.recentInserts)
@@ -1292,10 +1301,10 @@
       ], 'Objects');
       const examples = choices(
         'examples',
-        Object.entries(templates).map(([id, name]) => [
+        Object.entries(templates).map(([id, [name, glyph]]) => [
           'template:' + id,
           name,
-          ['mps', 'mpo'].includes(id) ? 'mps' : icons[id] ? id : 'layers',
+          glyph,
           id => insertTemplate(id,anchor),
           undefined,
           id === 'circuit' ? 'template quantum circuit bell pair qubit measurement' : 'network template',
