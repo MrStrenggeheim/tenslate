@@ -3,7 +3,7 @@
   "displayName": "TenSlate",
   "description": "Draw tensor networks, contract indices, and connect equations and experiment results on a grid-aligned research board.",
   "publisher": "FlorianHunecke",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "license": "PolyForm-Noncommercial-1.0.0",
   "icon": "assets/icon.png",
   "galleryBanner": {
