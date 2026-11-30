@@ -1,0 +1,25 @@
+{
+  "id": "workspace-inspector-compact",
+  "type": "reference",
+  "title": "Edit a tensor in the compact inspector",
+  "fixture": ".holz/cache/insert-preview.html",
+  "viewport": {
+    "width": 360,
+    "height": 640
+  },
+  "theme": "light",
+  "steps": [
+    {
+      "action": "click",
+      "selector": "[data-node=\"amplitude\"]"
+    },
+    {
+      "action": "press",
+      "selector": "[data-node=\"amplitude\"]",
+      "value": "F2"
+    }
+  ],
+  "links": [
+    "board-workspace"
+  ]
+}

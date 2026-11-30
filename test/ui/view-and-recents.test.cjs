@@ -175,7 +175,8 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
     const anchor = await page.locator('#zoomtools').boundingBox();
     const box = await panel.boundingBox();
     assert.ok(box.y + box.height <= anchor.y && box.x >= 0 && box.x + box.width <= width);
-    assert.ok(Math.abs(box.x - anchor.x) <= 1 && Math.abs(box.width - anchor.width) <= 1);
+    const zoomTrigger = await trigger.boundingBox();
+    assert.ok(box.x <= zoomTrigger.x && box.x + box.width >= zoomTrigger.x + zoomTrigger.width);
     await expect(fitSelection).toBeDisabled();
     await page.keyboard.press('Tab');
     await expect(panel.getByRole('button', {name:'Fit board'})).toBeFocused();
@@ -217,7 +218,7 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
   await trigger.click();
   await fitSelection.focus();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', {name:'Zoom in'})).toBeFocused();
+  await expect(page.locator('#fit')).toBeFocused();
   await expect(panel).toBeHidden();
 });
 
@@ -231,7 +232,7 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
   const {page} = editor;
   const node = page.locator('[data-node="a"]');
   const drawer = page.locator('#sidebar');
-  const toggle = page.getByRole('button', {name:'Toggle sidebar'});
+  const toggle = page.getByRole('button', {name:'Inspect board'});
   const collapse = page.getByRole('button', {name:'Collapse sidebar'});
   const properties = page.getByRole('button', {name:'Properties', exact:true});
   const canvas = page.locator('#canvas');
@@ -247,6 +248,8 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
     const initialView = await view();
     const nodeBounds = await node.locator('.body').boundingBox();
     await page.mouse.click(nodeBounds.x + nodeBounds.width / 2, nodeBounds.y + nodeBounds.height / 2);
+    await expect(drawer).toBeHidden();
+    await page.getByRole('button',{name:'Edit properties',exact:true}).press('Enter');
     await expect(drawer).toBeVisible();
     await expect(node).toHaveAttribute('aria-pressed', 'true');
     assert.deepEqual(await view(), initialView);
@@ -262,10 +265,12 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
     assert.deepEqual(await view(), initialView);
 
     await node.press('Enter');
+    await expect(drawer).toBeHidden();
+    await node.press('F2');
     await expect(drawer).toBeVisible();
     assert.deepEqual(await view(), initialView);
     await collapse.press('Enter');
-    await expect(toggle).toBeFocused();
+    await expect(node).toBeFocused();
     await expect(drawer).toBeHidden();
     assert.deepEqual(await view(), initialView);
     await toggle.press('Enter');
@@ -278,7 +283,9 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
     assert.ok(width <= 500 ? fitted.y + fitted.height < drawerBounds.y : fitted.x + fitted.width < drawerBounds.x);
     assert.notEqual((await view()).transform, initialView.transform);
     const fittedView = await view();
+    await page.locator('#zoom').click();
     await page.getByRole('button', {name:'Zoom out', exact:true}).click();
+    await page.keyboard.press('Escape');
     assert.notEqual((await view()).transform, fittedView.transform);
     await canvas.press('f');
     assert.deepEqual(await view(), fittedView);
@@ -459,6 +466,7 @@ test('circuits expose canvas labels, gate slots, endpoint drag and part deletion
   const circuit = page.locator('[data-node="circuit"]');
   await expect(circuit.locator('[data-circuit-part]')).toHaveCount(0);
   await circuit.press('Enter');
+  await page.locator('#sequence').click();
   const fit = page.locator('#inspector').getByRole('button',{name:'Fit selection',exact:true});
   await fit.click();
   await expect(page.locator('#inspector').getByRole('button',{name:'Place gate',exact:true})).toHaveCount(0);
@@ -548,4 +556,154 @@ test('a new parallel bond keeps the original bond and its Auto angles in place',
   await expect(bond).toHaveAttribute('d',initial);
   await editor.edit([{op:'move',id:'B',x:5,y:7}]);
   await expect(bond).not.toHaveAttribute('d',initial);
+});
+
+test('Board commands work from the keyboard and invalid JSON can be repaired', async t => {
+  const editor = await openEditor(t,createBoard());
+  const {page} = editor;
+  const trigger = page.getByRole('button',{name:'Board commands'});
+  await trigger.press('Enter');
+  await expect(page.locator('#undo')).toBeFocused();
+  for (const id of ['redo','export','source','help']) {
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#' + id)).toBeFocused();
+  }
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  for (const [id,message] of [['undo','undo'],['redo','redo'],['export','exportSvg'],['source','editJson']]) {
+    await trigger.press('Enter');
+    await page.locator('#' + id).press('Enter');
+    await editor.take(message);
+    await expect(trigger).toBeFocused();
+  }
+  await trigger.press('Enter');
+  await page.locator('#help').press('Enter');
+  await expect(page.getByRole('dialog',{name:'Canvas controls'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await editor.send({type:'error',invalid:true,message:'Source references an unknown tensor.'});
+  await expect(page.locator('#insert')).toBeDisabled();
+  await page.locator('#repair').press('Enter');
+  await editor.take('editJson');
+  await editor.edit([{op:'add',id:'repaired',kind:'tensor'}]);
+  await expect(page.locator('#invalid')).toBeHidden();
+  await page.locator('[data-node="repaired"]').press('Enter');
+  await expect(page.locator('#sidebar')).toBeHidden();
+  await trigger.focus();
+  await editor.edit([{op:'update',id:'repaired',changes:{label:'Reviewed'}}]);
+  await expect(page.locator('[data-node="repaired"] .node-label')).toHaveText('Reviewed');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#undo')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await page.getByRole('button',{name:'Edit properties'}).press('Enter');
+  await expect(page.getByRole('textbox',{name:'Label',exact:true})).toBeFocused();
+});
+
+test('Tensor selection preserves the whole contraction study and editing keeps its chart exposed', async t => {
+  const editor = await openEditor(t,require('../../examples/contraction.board.json'));
+  const {page} = editor;
+  for (const width of [1280,360,320]) {
+    await page.setViewportSize({width,height:width > 500 ? 760 : 640});
+    await editor.reload();
+    const original = await page.locator('#world').getAttribute('transform');
+    const chart = page.locator('[data-node="metrics"]');
+    const chartBounds = await chart.boundingBox();
+    await page.locator('[data-node="basis"]').click();
+    await expect(page.locator('#sidebar')).toBeHidden();
+    assert.deepEqual(await chart.boundingBox(),chartBounds);
+    await expect(page.locator('#world')).toHaveAttribute('transform',original);
+    await expect(page.locator('#selectionTools').getByRole('button')).toHaveCount(2);
+    const tools = await page.locator('#selectionTools').boundingBox();
+    const zoom = await page.locator('#zoomtools').boundingBox();
+    assert.ok(tools.y + tools.height <= zoom.y);
+    await page.getByRole('button',{name:'Edit properties'}).press('Enter');
+    await expect(page.getByRole('textbox',{name:'Label',exact:true})).toBeFocused();
+    await expect(page.locator('.index-fields')).toHaveJSProperty('open',false);
+    await expect(page.locator('.geometry-fields:not(.index-fields)')).toHaveJSProperty('open',false);
+    const drawer = await page.locator('#sidebar').boundingBox();
+    if (width <= 500) {
+      const canvas = await page.locator('#canvas').boundingBox();
+      assert.equal(drawer.x,canvas.x);
+      assert.equal(drawer.width,canvas.width);
+      assert.ok(drawer.y > canvas.y && drawer.y < canvas.y + canvas.height);
+      for (const id of ['#selectionTools','#zoomtools']) {
+        const bounds = await page.locator(id).boundingBox();
+        assert.ok(bounds.y + bounds.height <= drawer.y, id + ' overlaps the inspector');
+      }
+    }
+    const editedChart = await chart.boundingBox();
+    assert.ok(width > 500 ? editedChart.x + editedChart.width <= drawer.x : editedChart.y + editedChart.height <= drawer.y);
+    await page.locator('#closeSidebar').press('Enter');
+    await expect(page.locator('#world')).toHaveAttribute('transform',original);
+  }
+});
+
+test('closing properties keeps a manual pan and opening properties preserves a clipped board', async t => {
+  const editor = await openEditor(t,require('../../examples/contraction.board.json'));
+  const {page} = editor;
+  await page.setViewportSize({width:1000,height:700});
+  const original = {x:145,y:50,z:1};
+  await editor.reload({camera:original});
+  const basis = page.locator('[data-node="basis"]');
+  const camera = async () => (await editor.view()).camera;
+  const close = page.getByRole('button',{name:'Collapse sidebar'});
+  await basis.click();
+  assert.deepEqual(await camera(),original);
+  await basis.press('F2');
+  await expect(close).toBeVisible();
+  const fitted = await camera();
+  assert.notDeepEqual(fitted,original,'the inspector covers part of the initially visible chart');
+  await page.getByRole('button',{name:'Pan tool'}).click();
+  const canvas = await page.locator('#canvas').boundingBox();
+  const x = canvas.x + 100, y = canvas.y + 60;
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.mouse.move(x + 75,y + 24,{steps:4});
+  await page.mouse.up();
+  const panned = await camera();
+  assert.deepEqual(panned,{x:fitted.x + 75,y:fitted.y + 24,z:fitted.z});
+  await close.click();
+  assert.deepEqual(await camera(),panned);
+
+  const cropped = {x:0,y:0,z:2};
+  await editor.reload({camera:cropped});
+  const chart = await page.locator('[data-node="metrics"]').boundingBox();
+  assert.ok(chart.x + chart.width > canvas.x + canvas.width);
+  await basis.click();
+  await basis.press('F2');
+  await expect(close).toBeVisible();
+  assert.deepEqual(await camera(),cropped);
+  await close.click();
+  assert.deepEqual(await camera(),cropped);
+  assert.deepEqual(editor.operations(),[]);
+});
+
+test('a board with saved steps reopens with the user’s inspector preferences', async t => {
+  const board = apply(createBoard(),[
+    {op:'add',id:'tensor',label:'A'},
+    {op:'createSequence',id:'walk',label:'Walkthrough'}
+  ]);
+  const editor = await openEditor(t,board);
+  const {page} = editor;
+  const drawer = page.locator('#sidebar');
+  const inspect = page.getByRole('button',{name:'Inspect board'});
+  const sequences = page.getByRole('button',{name:'Sequences',exact:true});
+  await expect(drawer).toBeHidden();
+  await inspect.press('Enter');
+  await expect(sequences).toBeFocused();
+  await expect(page.getByRole('combobox',{name:'Sequence',exact:true})).toHaveValue('walk');
+  await editor.reload(await editor.view());
+  await expect(sequences).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Properties',exact:true}).press('Enter');
+  await editor.reload(await editor.view());
+  await expect(page.getByRole('complementary',{name:'Selection properties'})).toBeVisible();
+  await page.getByRole('button',{name:'Collapse sidebar'}).press('Enter');
+  await expect(inspect).toBeFocused();
+  await editor.reload(await editor.view());
+  await expect(drawer).toBeHidden();
+  await inspect.press('Enter');
+  await expect(page.getByRole('button',{name:'Properties',exact:true})).toBeFocused();
+  assert.deepEqual(editor.operations(),[]);
 });

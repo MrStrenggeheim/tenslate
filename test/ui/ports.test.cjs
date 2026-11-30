@@ -47,9 +47,13 @@ test('select a wire, drag a port, pin it by keyboard, and restore Auto', async t
   await wire.focus();
   await page.keyboard.press('Enter');
   await expect(handle).toBeVisible();
+  await expect(page.locator('#sidebar')).toBeHidden();
+  await page.getByRole('button',{name:'Edit index',exact:true}).press('Enter');
   const row = page.locator('.index-row[data-axis="'+axis.id+'"]');
   const angle = row.getByRole('textbox',{name:/angle/});
   const reset = row.getByRole('button',{name:'Auto is active',exact:true});
+  await expect(page.locator('.index-fields')).toHaveJSProperty('open',true);
+  await expect(row).toBeFocused();
   await expect(row).toHaveAttribute('aria-current','true');
   await expect(reset).toBeDisabled();
   await expect(row.locator('button .index-direction')).toHaveCount(0);

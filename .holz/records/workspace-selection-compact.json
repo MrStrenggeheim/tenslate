@@ -1,0 +1,20 @@
+{
+  "id": "workspace-selection-compact",
+  "type": "reference",
+  "title": "Select a tensor at 360 px",
+  "fixture": ".holz/cache/insert-preview.html",
+  "viewport": {
+    "width": 360,
+    "height": 640
+  },
+  "theme": "light",
+  "steps": [
+    {
+      "action": "click",
+      "selector": "[data-node=\"amplitude\"]"
+    }
+  ],
+  "links": [
+    "board-workspace"
+  ]
+}

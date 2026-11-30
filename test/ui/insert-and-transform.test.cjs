@@ -9,6 +9,8 @@ const {openEditor} = require('./insert-editor.cjs');
 test('Insert finds note aliases and MPO, then focuses the acknowledged note', async t => {
   const board = apply(createBoard(), [{op:'createSequence',id:'sequence',label:'Example sequence'}]);
   const {page, operations, state} = await openEditor(t, board, {width:680,height:560});
+  await expect(page.locator('#sidebar')).toBeHidden();
+  await page.getByRole('button',{name:'Inspect board'}).press('Enter');
   await expect(page.getByRole('complementary', {name:'Operation sequences'})).toBeVisible();
   await page.locator('#insert').click();
   const dialog = page.getByRole('dialog', {name:'Insert'});

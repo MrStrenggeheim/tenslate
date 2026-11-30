@@ -7,7 +7,7 @@ Each board lives in a `*.board.json` file in your research repository.
 
 1. Run **Axonquill: Open Example Board** from the Command Palette and save a copy in your workspace.
 2. Select **W**, then Shift-click **A** to select both tensors.
-3. Choose **Contract** in the inspector. The shared four-dimensional bond disappears. The physical and state indices remain.
+3. Choose **Contract** from the selection actions. The shared four-dimensional bond disappears. The physical and state indices remain.
 4. Undo to recover the original network and its layout.
 
 Run **Axonquill: New Scientific Board** to start from an empty canvas.
@@ -36,16 +36,20 @@ Use the arrow keys for one-cell moves, Shift + arrows for five cells, and **F** 
 Use **Shift+F** to fit the selected objects and **F2** to edit the selected object.
 Drag across empty canvas to select an area; hold Shift to add another area.
 Right-click a tensor, a selection or an index for its actions.
-The icons beside Select and Pan expose the same actions for the current selection.
+The selection controls show the primary action and a menu of further actions.
 Select multiple objects to align them or distribute their spacing in whole grid cells.
-Double-click an object or press **F2** to edit it.
+A click selects an object while keeping the diagram visible.
+Use the labeled edit action, double-click, or press **F2** to edit it.
 Open **Geometry** in Properties for exact position and size fields.
-The sidebar overlays the canvas so opening it preserves your viewpoint.
+On narrow screens, Properties opens as a bottom sheet.
+If opening Properties would obscure an otherwise fully visible diagram, the editor makes room for it.
+Closing Properties restores the earlier view unless you have navigated during editing.
 Inspector fields preview valid edits as you type and commit them automatically.
 The Undo button and Ctrl/Cmd+Z both step through the board's edit history.
 Ctrl/Cmd+A selects board objects on the canvas and text inside an editing field.
 Copy, cut, paste and duplicate work on a selection of tensors with their internal connections.
-The sidebar toggle, **Export SVG**, and **JSON** are directly available in the header.
+Open the **Board** menu for Undo, Redo, SVG export, board JSON, and keyboard shortcuts.
+**Insert** and **Fit board** are directly reachable from the workspace.
 Before opening JSON from the canvas, Axonquill saves the current board.
 Discarding later changes in the JSON editor returns to that saved canvas.
 SVG export preserves text source for Markdown and LaTeX.
@@ -57,7 +61,7 @@ Click a handle for an open leg, or drag it onto another tensor to connect the tw
 If the selected edge already has an index, a click adds the new leg on a neighboring diagonal.
 Drop on an existing open tip to use that leg, or drop on the tensor to add a new axis.
 Click a dimension beside a wire to change it, including symbolic sizes such as `χ`.
-Click a wire to select it and see its connected axes in the inspector.
+Target a wire to work with its index. Open **Indices** when editing individual connections in Properties.
 Select or focus an index row to highlight its wire on the canvas.
 Edit the index label, dimension, or angle in the row, or use its Connect, Disconnect, and Delete controls.
 Drag a selected wire’s attachment handle to pin it in 15° steps.
@@ -97,12 +101,13 @@ Existing equation cards continue to render their original LaTeX source.
 
 ## Record and revisit a sequence
 
-Open the right sidebar and choose **Sequences**.
+Open the inspector and choose **Sequences** to review saved history.
+History starts collapsed on first visit. The editor remembers your explicit panel choice.
 Use **New** to capture the starting canvas, or choose a saved sequence from the dropdown.
 Open the **⋯** menu beside the sequence picker to rename, duplicate, or delete the selected sequence.
 Rename the sequence in the picker row, or rename an individual step in its row.
 Select a step or use **Previous** and **Next** to preview saved snapshots without changing the board file.
-Choose **Restore step** to make the preview current in a single undoable edit.
+Choose **Back to current board** to leave a preview, or **Restore this step** to apply the saved state in one undoable edit.
 After editing the canvas, insert a snapshot before or after a step.
 Use a step's actions to rename, move, or delete it.
 If the canvas has uncaptured changes, use **Capture step** beside the playback controls or undo the edits to resume playback.

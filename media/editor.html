@@ -1,52 +1,35 @@
 <div id="app">
   <header>
-    <div class="brand">
+    <div class="brand" role="img" aria-label="Axonquill">
       <svg aria-hidden="true" viewBox="0 0 128 128" width="128" height="128">
         <rect width="128" height="128" rx="24" fill="#103d40" />
         <path d="M26 94 57 32h16l30 62H85l-8-17H48l-8 17Z" fill="#f7faf1" />
         <path d="m55 62 10-22 10 22Z" fill="#103d40" />
         <path d="M69 68h29V48" fill="none" stroke="#69d9bb" stroke-width="7" stroke-linejoin="round" />
         <rect x="91" y="39" width="14" height="14" rx="3" fill="#69d9bb" /></svg
-      ><strong>Axonquill</strong>
-    </div>
-    <span class="divider"></span><span id="filename">Scientific board</span>
+      ></div>
+    <span id="filename">Untitled board</span>
     <div class="board-tools" role="group" aria-label="Board actions">
-      <button id="sequence" title="Toggle sidebar" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="false" disabled><span data-icon="sequence"></span><span class="wide">Sidebar</span></button>
-      <button id="export" title="Export SVG" aria-label="Export SVG" disabled><span data-icon="export"></span><span class="wide">Export SVG</span></button>
-      <button id="source" title="Open board JSON" aria-label="Open board JSON"><span data-icon="code"></span><span class="wide">JSON</span></button>
-    </div>
-  </header>
-  <div class="tools" aria-label="Board tools">
-    <div class="tool-scope">
-      <button class="primary" id="insert">
-        <span data-icon="plus"></span>Insert
+      <button class="primary" id="insert" aria-label="Insert">
+        <span data-icon="plus"></span><span class="insert-label">Insert</span>
       </button>
-      <span class="divider"></span>
-      <button class="square" id="select" aria-label="Select tool" title="Select (V)" aria-pressed="true">
-        <span data-icon="cursor"></span>
-      </button>
-      <button class="square" id="hand" aria-label="Pan tool" title="Pan (H or hold Space)">
-        <span data-icon="hand"></span>
-      </button>
-      <div id="selectionTools" role="group" aria-label="Selection actions">
-        <span id="selectionDivider" class="divider" aria-hidden="true"></span>
-        <button id="selectionMenu" class="square" type="button" aria-label="More selection actions" aria-haspopup="menu" aria-expanded="false" aria-controls="objectMenu" title="More selection actions" hidden><span data-icon="more"></span></button>
-      </div>
-    </div>
-    <div class="view-tools">
-      <button class="square" id="undo" aria-label="Undo" title="Undo"><span data-icon="undo"></span></button>
-      <button class="square" id="redo" aria-label="Redo" title="Redo"><span data-icon="redo"></span></button>
-      <span class="divider"></span>
+      <button id="sequence" title="Inspect board" aria-label="Inspect board" aria-controls="sidebar" aria-expanded="false" disabled><span data-icon="sequence"></span><span class="wide">Inspect</span></button>
       <button id="grid" title="Canvas settings" aria-label="Canvas settings" aria-haspopup="dialog"
         aria-expanded="false" aria-controls="canvasSettings" popovertarget="canvasSettings" disabled>
-        <span data-icon="grid"></span>Canvas<span id="gridValue">24 px</span>
+        <span data-icon="grid"></span><span class="wide">Canvas</span><span id="gridValue">24 px</span>
       </button>
+      <button id="boardCommands" aria-label="Board commands" title="Board commands" aria-controls="commandPanel" aria-haspopup="dialog" aria-expanded="false" popovertarget="commandPanel">Board<span data-icon="down"></span></button>
+      <div id="commandPanel" class="view-popover" role="dialog" tabindex="-1" aria-label="Board commands" popover="auto">
+        <button id="undo" aria-label="Undo" title="Undo"><span data-icon="undo"></span>Undo</button>
+        <button id="redo" aria-label="Redo" title="Redo"><span data-icon="redo"></span>Redo</button>
+        <button id="export" title="Export SVG" aria-label="Export SVG" disabled><span data-icon="export"></span>Export SVG</button>
+        <button id="source" title="Open board JSON" aria-label="Open board JSON"><span data-icon="code"></span>Open board JSON</button>
+        <button id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+        <span data-icon="help"></span>Keyboard shortcuts</button>
+      </div>
       <div id="canvasSettings" class="view-popover" popover="auto" role="dialog" aria-label="Canvas settings"></div>
-      <button class="square" id="help" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
-        <span data-icon="help"></span>
-      </button>
     </div>
-  </div>
+  </header>
   <main>
     <section id="stage" aria-label="Whiteboard">
       <svg
@@ -66,7 +49,7 @@
         <h1>Start your board</h1>
         <p>Add a matrix product state to try the canvas, or choose what to insert.</p>
         <div class="empty-actions">
-          <button id="firstNetwork" class="primary">Insert MPS</button>
+          <button id="firstNetwork">Insert MPS</button>
           <button id="first">Browse objects</button>
         </div>
       </div>
@@ -77,11 +60,22 @@
       </div>
       <div id="notice" role="status" aria-live="polite"></div>
       <button id="cutBond" class="square" type="button" aria-label="Cut bond" title="Cut bond" hidden><span data-icon="cutBond"></span></button>
-      <div id="zoomtools">
-        <button class="square" id="out" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button>
+      <div id="selectionTools" role="group" aria-label="Selection actions">
+        <button id="selectionMenu" type="button" aria-label="More selection actions" aria-haspopup="menu" aria-expanded="false" aria-controls="objectMenu" title="More selection actions" hidden><span data-icon="more"></span>More</button>
+      </div>
+      <div id="zoomtools" role="group" aria-label="Canvas navigation">
+        <button class="square" id="select" aria-label="Select tool" title="Select (V)" aria-pressed="true">
+          <span data-icon="cursor"></span>
+        </button>
+        <button class="square" id="hand" aria-label="Pan tool" title="Pan (H or hold Space)">
+          <span data-icon="hand"></span>
+        </button>
+        <span class="divider" aria-hidden="true"></span>
         <button id="zoom" title="Zoom options" aria-label="Zoom, 100%" aria-haspopup="dialog" aria-expanded="false"
           aria-controls="zoomOptions" popovertarget="zoomOptions" disabled>100%</button>
         <div id="zoomOptions" class="view-popover" popover="auto" role="dialog" aria-label="Zoom options">
+          <button class="square" id="out" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button>
+          <button class="square" id="in" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button>
           <div class="zoom-scale">
             <input id="zoomPercent" type="range" min="0" step="1" aria-label="Zoom percentage">
             <span class="zoom-reference" aria-hidden="true">100%</span>
@@ -91,10 +85,9 @@
             <button id="fitSelection" type="button">Fit selection</button>
           </div>
         </div>
-        <button class="square" id="in" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button>
         <span class="divider"></span>
-        <button class="square" id="fit" title="Fit board (F)" aria-label="Fit board">
-          <span data-icon="fit"></span>
+        <button id="fit" title="Fit board (F)" aria-label="Fit board">
+          <span data-icon="fit"></span>Fit
         </button>
       </div>
     </section>
@@ -132,8 +125,8 @@
           </div>
           <button id="captureStep" class="primary" aria-describedby="sequenceStatus" hidden>Capture step</button>
           <div id="sequencePreviewActions" aria-label="Step preview" role="group" hidden>
-            <button id="exitPreview">Exit preview</button>
-            <button id="restoreStep" class="primary">Restore step</button>
+            <button id="exitPreview">Back to current board</button>
+            <button id="restoreStep" class="primary">Restore this step</button>
           </div>
         </div>
         <div id="sequencePopup" hidden></div>

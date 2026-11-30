@@ -57,7 +57,7 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   const item = name => menu.getByRole('menuitem',{name,exact:true});
   const layout = () => Promise.all(['#sequencePanel','#stepList','#sequencePlayback','#stage']
     .map(selector => page.locator(selector).boundingBox()));
-  await button(page,'Toggle sidebar').click();
+  await button(page,'Inspect board').click();
   await expect(button(panel,'Previous')).toBeHidden();
   await expect(sequenceActions).toBeHidden();
   await button(panel,'New').click();
@@ -93,7 +93,8 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await expect(button(panel,'2. Start')).toHaveAttribute('aria-current','step');
   await expect(page.locator('#gridValue')).toHaveText('24 px');
   await expect(page.locator('[data-node="preview-note"]')).toHaveCount(0);
-  await expect(button(panel,'Restore step')).toBeVisible();
+  await expect(panel.locator('#sequenceStatus')).toContainText('Previewing a saved step');
+  await expect(button(panel,'Restore this step')).toBeVisible();
   assert.equal(board.grid,64);
   assert.equal(board.sequences[0].position,0);
   await page.locator('#canvas').click();
@@ -103,17 +104,20 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   assert.equal(revision,beforeRevision);
   assert.deepEqual(requests,beforeRequests);
   assert.equal(await fs.readFile(file,'utf8'),beforePreview);
-  await button(panel,'Exit preview').click();
+  await button(panel,'Back to current board').press('Enter');
+  await expect(button(panel,'1. Before')).toBeFocused();
   await expect(page.locator('#gridValue')).toHaveText('64 px');
   await expect(page.locator('[data-node="preview-note"]')).toHaveCount(1);
-  await expect(button(panel,'Restore step')).toBeHidden();
+  await expect(button(panel,'Restore this step')).toBeHidden();
   await button(panel,'2. Start').click();
   await expect(page.locator('#gridValue')).toHaveText('24 px');
-  await button(panel,'Restore step').press('Enter');
-  await expect(button(panel,'Restore step')).toBeHidden();
+  await button(panel,'Restore this step').press('Enter');
+  await expect(button(panel,'Restore this step')).toBeHidden();
+  await expect(button(panel,'2. Start')).toBeFocused();
   assert.deepEqual(writes.at(-1),[{op:'seekSequence',id:board.sequences[0].id,step:1}]);
   assert.equal(board.grid,24);
   assert.equal(JSON.parse(await fs.readFile(file,'utf8')).sequences[0].position,1);
+  await button(page,'Board commands').click();
   await button(page,'Undo').click();
   await expect(button(panel,'1. Before')).toHaveAttribute('aria-current','step');
   assert.equal(await fs.readFile(file,'utf8'),beforePreview);
@@ -145,10 +149,10 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await expect(button(panel,'Capture step')).toBeHidden();
   await button(panel,'Previous').click();
   await expect(button(panel,'1. Before')).toHaveAttribute('aria-current','step');
-  await expect(button(panel,'Restore step')).toBeVisible();
+  await expect(button(panel,'Restore this step')).toBeVisible();
   board=apply(board,[{op:'grid',size:96}]);revision++;await state();
   await expect(button(panel,'Capture step')).toBeVisible();
-  await expect(button(panel,'Restore step')).toBeHidden();
+  await expect(button(panel,'Restore this step')).toBeHidden();
   await expect(page.locator('#gridValue')).toHaveText('96 px');
   await button(panel,'New').click();
   await panel.getByLabel('Sequence name').fill('Variant');
@@ -233,7 +237,7 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await button(panel,'1. Before').click();
   await expect(button(panel,'1. Before')).toHaveAttribute('aria-current','step');
   await expect(button(panel,'Next')).toBeEnabled();
-  await button(panel,'Exit preview').click();
+  await button(panel,'Back to current board').click();
   for (const [width,height] of [[768,680],[375,680],[320,400]]) {
     await page.setViewportSize({width,height});
     await expect(button(panel,'Insert step')).toBeInViewport();
@@ -255,7 +259,7 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await expect(button(panel,'Actions for step 1, ' + longName)).toBeVisible();
   const overflow = await page.evaluate(() => ({
     width:document.documentElement.scrollWidth,
-    elements:[...document.querySelectorAll('header *, .tools *, #sidebar *')]
+    elements:[...document.querySelectorAll('header *, #zoomtools *, #selectionTools *, #sidebar *')]
       .filter(el => el.getBoundingClientRect().right > innerWidth)
       .map(el => el.id || el.tagName),
   }));
@@ -293,6 +297,9 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await button(header,'Properties').click();
   await expect(inspector).toContainText('Select one canvas object or index');
   await page.evaluate(() => window.postMessage({type:'agentSelection',ids:['preview-note']},'*'));
+  await expect(page.locator('[data-node="preview-note"]')).toHaveAttribute('aria-pressed','true');
+  await expect(inspector).toBeHidden();
+  await button(page,'Inspect board').press('Enter');
   await expect(inspector.getByLabel('Label')).toHaveValue('Before only');
   await inspector.locator('summary').click();
   await inspector.evaluate(el => { el.scrollTop = 100; });
@@ -300,7 +307,7 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   assert.ok(propertiesScroll > 0);
   await button(header,'Collapse sidebar').press('Enter');
   await expect(page.locator('#sidebar')).toBeHidden();
-  await expect(button(page,'Toggle sidebar')).toBeFocused();
+  await expect(button(page,'Inspect board')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(button(header,'Properties')).toBeFocused();
   await expect(button(header,'Properties')).toHaveAttribute('aria-pressed','true');
@@ -308,7 +315,7 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await button(header,'Sequences').click();
   assert.equal(await body.evaluate(el => el.scrollTop),320);
   await button(header,'Collapse sidebar').click();
-  await button(page,'Toggle sidebar').click();
+  await button(page,'Inspect board').click();
   assert.equal(await body.evaluate(el => el.scrollTop),320);
   await button(header,'Properties').click();
   const width = inspector.getByLabel('Width (cells)');
@@ -318,7 +325,7 @@ test('sequence sidebar captures, previews and edits individual rows', async t =>
   await button(header,'Sequences').click();
   await expect(panel.getByRole('status')).toContainText('Finish or discard the property edit');
   await expect(button(panel,'1. Start')).toBeDisabled();
-  await expect(button(panel,'Restore step')).toBeHidden();
+  await expect(button(panel,'Restore this step')).toBeHidden();
   assert.equal(await fs.readFile(file,'utf8'),beforeDraft);
   await button(header,'Properties').click();
   await expect(width).toHaveValue('0');

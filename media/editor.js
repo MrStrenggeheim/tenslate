@@ -11,7 +11,7 @@
   let cutAnchor;
   const prior = api.getState() || {};
   let sidebarOpen = prior.sidebarOpen ?? prior.sequenceOpen;
-  let sidebarTab = prior.sidebarTab;
+  let sidebarTab = prior.sidebarTab ?? (prior.sequenceOpen ? 'sequences' : undefined);
   const sidebarScroll = prior.sidebarScroll || {};
   let sequenceId = prior.sequenceId, requestedSequence, sequencePreview;
   let dimensionsVisible = prior.dimensionsVisible !== false;
@@ -113,11 +113,17 @@
   }
   function selected(ids) {
     flushProperties();
+    const next = new Set(ids);
+    if (selectedIndex || next.size !== selection.size || [...next].some(id => !selection.has(id))) {
+      if (!inspector.hidden) sidebarOpen = false;
+      indicesOpen = false;
+      geometryOpen = false;
+    }
     selectedIndex = undefined;
     indexInspectorNode = undefined;
     indexInspectorAxis = undefined;
     hoveredIndex = undefined;
-    selection = new Set(ids);
+    selection = next;
     if (selection.size !== 1 || !selection.has(activeCircuitPart?.node)) activeCircuitPart = undefined;
     if (!selection.size) firstPort = null;
     post('selection', { ids: [...selection] });
@@ -126,7 +132,7 @@
     properties();
   }
   let indexInspectorNode, indexInspectorAxis, hoveredIndex;
-  let indicesOpen = true;
+  let indicesOpen = false;
   let indexAngles = new Map();
   function selectIndex(id) {
     if (!board.indices.some(index => index.id === id)) return;
@@ -138,9 +144,8 @@
     indexInspectorAxis = owner?.axes.find(axis => axis.index === id)?.id;
     selection = new Set();
     selectedIndex = id;
-    indicesOpen = true;
-    const existingIndices = inspector.querySelector('.index-fields');
-    if (existingIndices) existingIndices.open = true;
+    if (!inspector.hidden) sidebarOpen = false;
+    indicesOpen = false;
     firstPort = undefined;
     hoveredIndex = undefined;
     saveView();
@@ -187,7 +192,7 @@
       y: (e.clientY - rect.top - camera.y) / (camera.z * board.grid),
     };
   }
-  let viewportSize;
+  let viewportSize, editFraming;
   function syncViewport(recenter = true) {
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
@@ -201,6 +206,7 @@
   function cameraView(recenter = true) {
     if (!board) return;
     syncViewport(recenter);
+    if (editFraming && ['x','y','z'].some(key => camera[key] !== editFraming.fitted[key])) editFraming = undefined;
     const gridStep = (sequencePreview?.frame.state ?? board).grid * camera.z;
     const step = gridStep * 2 ** Math.max(0, Math.ceil(Math.log2(16 / gridStep)));
     const dots = $('dots');
@@ -220,12 +226,14 @@
   }
   new ResizeObserver(() => cameraView()).observe($('stage'));
   function zoom(z, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+    editFraming = undefined;
     z = Math.max(0.1, Math.min(4, z));
     const ratio = z / camera.z;
     camera = { x: x - (x - camera.x) * ratio, y: y - (y - camera.y) * ratio, z };
     cameraView();
   }
   function fit(nodes = (sequencePreview?.frame.state ?? board)?.nodes) {
+    editFraming = undefined;
     if (!nodes?.length) {
       camera = { x: 50, y: 60, z: 1 };
       cameraView(false);
@@ -1837,6 +1845,7 @@
           if (input.reportValidity()) flushProperties();
         }
         if (e.key === 'Escape' && drafts.get(n.id)?.has(key)) {
+          e.stopPropagation();
           const edits = drafts.get(n.id);
           edits.delete(key);
           if (!edits.size) drafts.delete(n.id);
@@ -1875,29 +1884,31 @@
     } else {
       if (nodes.every((n) => n.axes))
         transform.push(['Contract', () => apply([{ op: 'contract', ids }], { selectNew: true }), '', 'contract']);
-      transform.push(['Align & Distribute', () => alignMenu(ids)]);
+      transform.push(['Align & Distribute', () => alignMenu(ids), '', 'align']);
     }
     return [edit, transform,
       [['Copy', () => clipboardAction('copy')], ['Cut', () => clipboardAction('cut')], ['Paste', () => clipboardAction('paste')]],
-      [['Duplicate', () => apply([{ op: 'clone', ids }], { selectNew: true, fit: true })],
+      [['Deselect', () => { selected([]); canvas.focus(); }],
+        ['Duplicate', () => apply([{ op: 'clone', ids }], { selectNew: true, fit: true })],
         ['Delete', () => apply([{ op: 'delete', ids }]), 'danger']]];
   }
   const selectionMenu = $('selectionMenu');
   let toolbarActions = [];
   function renderSelectionTools(groups) {
     const actions = groups.flat();
-    const direct = actions.filter(([, , , glyph]) => glyph);
+    const direct = actions.filter(([, , , glyph]) => glyph).slice(0,1);
     const existing = [...$('selectionTools').querySelectorAll('[data-selection-action]')];
     const focused = document.activeElement;
     selectionMenu.hidden = !actions.length;
     if (direct.length !== existing.length || direct.some(([label], i) => label !== existing[i].getAttribute('aria-label'))) {
       for (const b of existing) b.remove();
       for (const [label, , variant, glyph] of direct) {
-        const b = button('', () => toolbarActions.find(([name]) => name === label)?.[1](), ('square ' + (variant ?? '')).trim(), label);
+        const b = button('', () => toolbarActions.find(([name]) => name === label)?.[1](), variant, label);
         b.dataset.selectionAction = glyph;
         b.setAttribute('aria-label', label);
         if (glyph === 'contract') b.id = 'contractSelection';
-        b.append(icon(glyph));
+        if (icons[glyph]) b.append(icon(glyph));
+        b.append(document.createTextNode(label === 'Edit properties' ? 'Edit' : label));
         selectionMenu.before(b);
       }
       if (existing.includes(focused)) {
@@ -2148,8 +2159,6 @@
     }
   }
   function renderProperties() {
-    geometryOpen = inspector.querySelector('.geometry-fields:not(.index-fields)')?.open ?? geometryOpen;
-    indicesOpen = inspector.querySelector('.index-fields')?.open ?? indicesOpen;
     inspector.replaceChildren();
     const nodes = selectedNodes();
     const index = board?.indices.find(index => index.id === selectedIndex);
@@ -2184,10 +2193,7 @@
       ),
     );
     const actions = html('div', 'inspector-actions');
-    actions.append(inspectorIcon('fit', 'Fit selection', fitSelected), inspectorIcon('close', 'Deselect', () => {
-      selected([]);
-      canvas.focus();
-    }));
+    actions.append(inspectorIcon('fit', 'Fit selection', fitSelected));
     head.append(actions);
     inspector.append(head);
     details(n);
@@ -2570,7 +2576,7 @@
       editCircuitLabel(part);
       return;
     }
-    sidebarView('properties');
+    sidebarView('properties', {node:node.id});
     const key = node.kind === 'equation' || node.kind === 'note' ? 'text' : 'label';
     const field = inspector.querySelector('[data-key="' + key + '"]');
     field?.focus();
@@ -2579,6 +2585,16 @@
   function editIndexDimension(id, anchor) {
     const label = [...world.querySelectorAll('[data-dimension]')].find(el => el.dataset.dimension === id);
     if (label) editDimension(label, anchor || (dimensionsVisible ? undefined : focusAnchor(id)));
+  }
+  function editSelectedIndex(id) {
+    if (selectedIndex !== id) selectIndex(id);
+    indicesOpen = true;
+    sidebarView('properties', {index:id});
+    const section = inspector.querySelector('.index-fields');
+    if (section) {
+      section.open = true;
+      section.querySelector('[aria-current="true"]')?.focus();
+    }
   }
   function focusAnchor(id) {
     const wire = [...world.querySelectorAll('[data-wire]')].find(el => el.dataset.wire === id);
@@ -2597,7 +2613,8 @@
   function indexActionGroups(id, anchor) {
     const nodes = board.nodes.filter((n) => n.axes?.some((a) => a.index === id));
     const ends = nodes.flatMap((n) => n.axes.filter((a) => a.index === id).map((a) => ({ n, a })));
-    const actions = [['Edit dimension', () => editIndexDimension(id, anchor)]];
+    const actions = [['Edit index', () => editSelectedIndex(id), '', 'edit'],
+      ['Edit dimension', () => editIndexDimension(id, anchor)]];
     const retained = board.output.includes(id);
     if (ends.length === 1) {
       if (retained) actions.push(['Connect index', () => connectPort(ends[0].a.id)]);
@@ -2669,9 +2686,9 @@
     const isOpen = () => popup.matches(':popover-open');
     function position() {
       const anchor = (toolbar ?? trigger).getBoundingClientRect();
-      if (toolbar) popup.style.width = anchor.width + 'px';
+
       const width = popup.offsetWidth, height = popup.offsetHeight;
-      const x = toolbar ? anchor.left : anchor.right - width;
+      const x = anchor.right - width;
       const y = toolbar ? anchor.top - height - 6 : anchor.bottom + 6;
       popup.style.left = Math.max(6, Math.min(x, innerWidth - width - 6)) + 'px';
       popup.style.top = Math.max(6, Math.min(y, innerHeight - height - 6)) + 'px';
@@ -2824,6 +2841,15 @@
       return size;
     };
   }
+  const commandPanel = $('commandPanel');
+  bindViewPopover($('boardCommands'), commandPanel, () => commandPanel.querySelector('button:not(:disabled):not([inert])'));
+  commandPanel.addEventListener('click', event => {
+    if (!event.target.closest('button')) return;
+    commandPanel.hidePopover();
+    if ($('popup').open) {
+      $('popup').addEventListener('close', () => $('boardCommands').focus(), {once:true});
+    } else $('boardCommands').focus();
+  });
   let prepareCanvasSettings;
   bindViewPopover($('grid'), $('canvasSettings'), () => {
     prepareCanvasSettings ??= createCanvasSettings($('canvasSettings'));
@@ -3138,7 +3164,7 @@
     $('sequencePreviewActions').hidden = !sequencePreview;
     $('stepPosition').textContent = atStep ? (sequencePreview ? 'Preview · ' : '') + (step + 1) + ' of ' + seq.frames.length
       : seq && !unsaved ? 'Choose a step' : '';
-    showSequenceStatus(sequencePreview ? 'Previewing a saved step. Restore it to edit the canvas.'
+    showSequenceStatus(sequencePreview ? 'Previewing a saved step. Restore this step to replace the current canvas.'
       : unsaved ? 'Canvas has uncaptured edits. Capture a step or undo the edits to resume playback.'
       : seq && drafts.size ? 'Finish or discard the property edit before previewing a step.' : '');
     prev.disabled = blocked || !atStep || step === 0;
@@ -3220,6 +3246,12 @@
     apply([{op:'seekSequence',id:sequenceId,step}], {sequenceId,restoreStep:true});
   }
   const sidebar = $('sidebar');
+  sidebar.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || inspector.hidden || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    toggleSidebar();
+  });
   const sidebarPanes = ['sequencePanel','sequenceBody','inspector'].map($);
   function rememberSidebarScroll() {
     for (const pane of sidebarPanes)
@@ -3229,15 +3261,36 @@
     rememberSidebarScroll();
     saveView();
   });
-  function updateSidebar() {
+  let editOrigin;
+  function frameEditor(opening) {
+    if (!opening) {
+      if (!editFraming) return;
+      camera = editFraming.original;
+      editFraming = undefined;
+      cameraView(false);
+      return;
+    }
+    const stage = canvas.getBoundingClientRect(), drawer = sidebar.getBoundingClientRect();
+    const boxes = [...world.querySelectorAll('.object')].map(node => node.getBoundingClientRect());
+    // Reframe a previously visible whole board only when editing would cover it.
+    if (!boxes.every(r => r.left >= stage.left && r.right <= stage.right && r.top >= stage.top && r.bottom <= stage.bottom)) return;
+    if (!boxes.some(r => r.right > drawer.left && r.left < drawer.right && r.bottom > drawer.top && r.top < drawer.bottom)) return;
+    const original = {...camera};
+    fit();
+    editFraming = {original,fitted:{...camera}};
+  }
+  function updateSidebar(explicitEdit = false) {
+    const wasEditing = !inspector.hidden;
     const hasProperties = selection.size === 1 || !!selectedIndex;
     const view = sidebarTab ?? (currentSequence() || !hasProperties ? 'sequences' : 'properties');
-    const open = !!board && !invalid && (sidebarOpen ?? (!!currentSequence() || hasProperties));
+    const open = !!board && !invalid && !!sidebarOpen;
     const panel = $('sequencePanel');
     const switched = sidebar.hidden || panel.hidden !== (view !== 'sequences');
     sidebar.hidden = !open;
     panel.hidden = !open || view !== 'sequences';
     inspector.hidden = !open || view !== 'properties';
+    if (wasEditing && inspector.hidden) frameEditor(false);
+    if (!wasEditing && !inspector.hidden && explicitEdit && hasProperties) frameEditor(true);
     $('sequence').setAttribute('aria-expanded', String(open));
     $('showSequences').setAttribute('aria-pressed', String(view === 'sequences'));
     $('showProperties').setAttribute('aria-pressed', String(view === 'properties'));
@@ -3247,6 +3300,7 @@
   }
   function toggleSidebar() {
     rememberSidebarScroll();
+    const origin = !inspector.hidden && editOrigin;
     sidebarOpen = sidebar.hidden;
     if (!sidebarOpen) {
       sidebarTab = inspector.hidden ? 'sequences' : 'properties';
@@ -3254,12 +3308,20 @@
       sequenceRename?.finish(false,false);
       exitSequencePreview();
     }
-    updateSidebar();
+    updateSidebar(sidebarOpen);
+    if (sidebarOpen) sidebarTab = inspector.hidden ? 'sequences' : 'properties';
     saveView();
-    (sidebarOpen ? (inspector.hidden ? $('showSequences') : $('showProperties')) : $('sequence'))
-      .focus({preventScroll:true});
+    if (!sidebarOpen && origin) {
+      canvas.focus({preventScroll:true});
+      if (origin.node) focusNode(origin.node);
+      else focusWire(origin.index);
+    } else {
+      (sidebarOpen ? (inspector.hidden ? $('showSequences') : $('showProperties')) : $('sequence'))
+        .focus({preventScroll:true});
+    }
+    editOrigin = undefined;
   }
-  function sidebarView(view) {
+  function sidebarView(view, origin) {
     rememberSidebarScroll();
     if (view === 'properties') {
       closeSequencePopup();
@@ -3267,9 +3329,10 @@
       exitSequencePreview();
     }
     sidebarTab = view;
+    editOrigin = origin;
     sidebarOpen = true;
     renderSequences();
-    updateSidebar();
+    updateSidebar(view === 'properties');
     saveView();
   }
   function sequenceNameForm(trigger, title, value, commit) {
@@ -3524,6 +3587,13 @@
       return;
     }
     if (key === 'f2' && (canvas.contains(e.target) || $('selectionTools').contains(e.target))) {
+      const index = e.target.closest('[data-wire]')?.dataset.wire ?? selectedIndex;
+      if (index) {
+        e.preventDefault();
+        e.stopPropagation();
+        editSelectedIndex(index);
+        return;
+      }
       const id = e.target.closest('[data-node]')?.dataset.node ?? (selection.size === 1 ? [...selection][0] : undefined);
       const node = board.nodes.find(item => item.id === id);
       if (node) {

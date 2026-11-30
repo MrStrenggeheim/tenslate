@@ -1,0 +1,16 @@
+{
+  "id": "board-workspace",
+  "type": "pattern",
+  "title": "Read the scientific board before opening an editor",
+  "body": "Selection keeps the diagram in view. One labeled action and More provide contextual operations. Open Properties deliberately. On a compact viewport it becomes a bottom sheet. For an index target expose its controls directly. Restore automatic framing only while the user has kept that view.",
+  "why": [
+    "Preserve the scientific relationship between a tensor, its neighbors, and its measurements during inspection."
+  ],
+  "links": [
+    "workspace-selection-compact",
+    "workspace-selection-wide",
+    "workspace-inspector-compact",
+    "workspace-history",
+    "insert-catalog"
+  ]
+}

@@ -21,6 +21,7 @@ async function checkKeyboard(page, frame, boardPath) {
   };
   const display = basis.locator('.node-label');
   await basis.click();
+  await basis.press('F2');
   await input.fill('First edit');
   await expect(display).toHaveText('First edit');
   await page.keyboard.press(modifier + '+s');
@@ -35,9 +36,11 @@ async function checkKeyboard(page, frame, boardPath) {
   await page.keyboard.press(modifier + '+z');
   await expect(display).toHaveText('First edit');
   await expect.poll(valueOnDisk).toBe('First edit');
+  await frame.locator('#boardCommands').click();
   await frame.locator('#redo').click();
   await expect(display).toHaveText('Second edit');
   await expect.poll(valueOnDisk).toBe('Second edit');
+  await frame.locator('#boardCommands').click();
   await frame.locator('#undo').click();
   await expect(display).toHaveText('First edit');
   await expect.poll(valueOnDisk).toBe('First edit');
