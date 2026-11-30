@@ -181,7 +181,12 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
     assert.ok(box.y + box.height <= anchor.y && box.x >= 0 && box.x + box.width <= width);
     assert.ok(Math.abs(box.x-anchor.x) < 1 && Math.abs(box.width-anchor.width) < 1);
     const settings = await panel.locator('#canvasSettings').boundingBox();
-    assert.ok((await percent.boundingBox()).y >= settings.y + settings.height);
+    const sliderBox = await percent.boundingBox();
+    assert.ok(sliderBox.y >= settings.y + settings.height);
+    for (const icon of await panel.locator('.zoom-controls button svg').all()) {
+      const glyph = await icon.boundingBox();
+      assert.ok(Math.abs(sliderBox.y + sliderBox.height / 2 - glyph.y - glyph.height / 2) < 1);
+    }
     await expect(panel.getByRole('button',{name:/^Fit /})).toHaveCount(0);
     await page.keyboard.press('Tab');
     await expect(panel.getByRole('button', {name:'Zoom in'})).toBeFocused();

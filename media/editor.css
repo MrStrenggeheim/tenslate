@@ -478,7 +478,7 @@ h1 {
   appearance: none;
   margin: 0;
   padding: 0;
-  min-height: 24px;
+  height: var(--control);
   border: 0;
   background: transparent;
   cursor: pointer;
