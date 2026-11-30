@@ -79,8 +79,7 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
     await page.keyboard.press('Enter');
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(panel.getByRole('slider')).toBeFocused();
-    await panel.getByRole('button',{name:'Fit board'}).press('Tab');
-    await expect(grid).toBeFocused();
+    await grid.focus();
     const anchor = await trigger.boundingBox();
     const box = await panel.boundingBox();
     assert.ok(box.y + box.height <= anchor.y && box.x >= 0 && box.x + box.width <= width);
@@ -166,7 +165,6 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
   const trigger = page.locator('#zoom');
   const panel = page.getByRole('dialog', {name:'Zoom options'});
   const percent = panel.getByRole('slider', {name:'Zoom percentage'});
-  const fitSelection = panel.getByRole('button', {name:'Fit selection'});
   const boardFit = (await editor.view()).camera.z;
   const fit = page.locator('#fit');
   await expect(fit).toHaveAccessibleName('Fit board');
@@ -181,11 +179,12 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
     const anchor = await page.locator('#zoomtools').boundingBox();
     const box = await panel.boundingBox();
     assert.ok(box.y + box.height <= anchor.y && box.x >= 0 && box.x + box.width <= width);
-    const zoomTrigger = await trigger.boundingBox();
-    assert.ok(box.x <= zoomTrigger.x && box.x + box.width >= zoomTrigger.x + zoomTrigger.width);
-    await expect(fitSelection).toBeDisabled();
+    assert.ok(Math.abs(box.x-anchor.x) < 1 && Math.abs(box.width-anchor.width) < 1);
+    const settings = await panel.locator('#canvasSettings').boundingBox();
+    assert.ok((await percent.boundingBox()).y >= settings.y + settings.height);
+    await expect(panel.getByRole('button',{name:/^Fit /})).toHaveCount(0);
     await page.keyboard.press('Tab');
-    await expect(panel.getByRole('button', {name:'Fit board'})).toBeFocused();
+    await expect(panel.getByRole('button', {name:'Zoom in'})).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(trigger).toBeFocused();
@@ -212,17 +211,24 @@ test('Zoom slider applies live changes, aligns with the toolbar, and keeps frami
   assert.deepEqual(editor.operations(), []);
   await editor.reload(await editor.view());
   await expect(trigger).toHaveText('95%');
-  await trigger.click();
-  await panel.getByRole('button', {name:'Fit board'}).click();
+  await fit.click();
   assert.equal((await editor.view()).camera.z, boardFit);
   await page.locator('[data-node="a"]').click();
-  await trigger.click();
-  await fitSelection.click();
+  await expect(fit).toHaveAccessibleName('Fit selection');
+  await expect(fit.locator('circle')).toBeVisible();
+  await page.locator('#canvas').press('f');
+  const framed = (await editor.view()).camera;
+  await fit.click();
+  assert.deepEqual((await editor.view()).camera,framed);
   assert.ok((await editor.view()).camera.z > boardFit);
   await expect(page.locator('[data-node="a"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(trigger).toBeFocused();
+  await page.locator('#canvas').click({position:{x:2,y:2}});
+  await expect(fit).toHaveAccessibleName('Fit board');
+  await expect(fit.locator('circle')).toBeHidden();
+  await page.locator('#canvas').press('f');
+  assert.equal((await editor.view()).camera.z,boardFit);
   await trigger.click();
-  await panel.getByRole('checkbox',{name:'Show index dimensions'}).focus();
+  await panel.getByRole('button',{name:'Zoom in'}).focus();
   await page.keyboard.press('Tab');
   await expect(page.locator('#fit')).toBeFocused();
   await expect(panel).toBeHidden();
@@ -296,8 +302,7 @@ test('The sidebar overlays a stationary canvas and fit frames the exposed area',
     await expect(properties).toBeFocused();
     assert.deepEqual(await view(), initialView);
 
-    await page.locator('#zoom').click();
-    await page.locator('#fitSelection').click();
+    await page.locator('#fit').click();
     const fitted = await node.locator('.body').boundingBox();
     assert.ok(width <= 500 ? fitted.y + fitted.height < drawerBounds.y : fitted.x + fitted.width < drawerBounds.x);
     assert.notEqual((await view()).transform, initialView.transform);
@@ -859,5 +864,33 @@ test('inspector disclosures remember independent choices across selection and vi
   await indices.locator('summary').press('Enter');
   await expect(indices).toHaveJSProperty('open',true);
   await expect(geometry).toHaveJSProperty('open',false);
+  assert.deepEqual(editor.operations(),[]);
+});
+
+test('Fit frames the same pair through a selected bond or a multi-selection', async t => {
+  const board = apply(createBoard(), [
+    {op:'add',id:'a',x:0,y:0}, {op:'add',id:'b',x:5,y:0},
+    {op:'connectEdges',from:{node:'a',side:'right'},to:{node:'b',side:'left'}},
+    {op:'add',id:'far',x:45,y:0},
+  ]);
+  const editor = await openEditor(t,board);
+  const {page} = editor;
+  const fit = page.locator('#fit');
+  const canvas = page.locator('#canvas');
+  await fit.click();
+  const whole = (await editor.view()).camera;
+  await page.locator('[data-wire]').first().press('Enter');
+  await expect(fit).toHaveAccessibleName('Fit selection');
+  await fit.click();
+  const linked = (await editor.view()).camera;
+  assert.ok(linked.z > whole.z);
+  await page.locator('[data-node="a"]').click();
+  await page.locator('[data-node="b"]').click({modifiers:['Shift']});
+  await expect(page.locator('.object.selected')).toHaveCount(2);
+  await canvas.press('f');
+  assert.deepEqual((await editor.view()).camera,linked);
+  await canvas.press('Escape');
+  await fit.click();
+  assert.deepEqual((await editor.view()).camera,whole);
   assert.deepEqual(editor.operations(),[]);
 });

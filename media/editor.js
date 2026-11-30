@@ -83,6 +83,8 @@
     return image;
   }
   document.querySelectorAll('[data-icon]').forEach((e) => e.append(icon(e.dataset.icon)));
+  const fitDot = svg('circle', {cx:12, cy:12, r:3, fill:'currentColor', stroke:'none'}, $('fit').querySelector('svg'));
+  fitDot.style.display = 'none';
   function post(type, extra = {}) {
     api.postMessage({ type, ...extra });
   }
@@ -1023,7 +1025,7 @@
     $('empty').hidden = !!view.nodes.length || invalid || !!sequencePreview;
     syncCanvasSettings ??= createCanvasSettings($('zoomOptions'));
     syncCanvasSettings();
-    $('fitSelection').disabled = !selection.size;
+    syncFitControl();
     for (const row of inspector.querySelectorAll('.index-row')) {
       const angle = indexAngles.get(row.dataset.axis);
       const field = row.querySelector('[data-index-control="angle"]');
@@ -2762,6 +2764,10 @@
     function position() {
       const anchor = (toolbar ?? trigger).getBoundingClientRect();
 
+      if (toolbar) {
+        popup.style.width = anchor.width + 'px';
+        popup.style.maxHeight = Math.max(0, anchor.top - 12) + 'px';
+      }
       const width = popup.offsetWidth, height = popup.offsetHeight;
       const x = toolbar ? anchor.right - width : anchor.left;
       const y = toolbar ? anchor.top - height - 6 : anchor.bottom + 6;
@@ -2944,11 +2950,22 @@
     const {left,width} = zoomPercent.getBoundingClientRect();
     if (event.detail && Math.abs(event.clientX - left - width / 2) <= 2 && camera.z !== 1) zoom(1);
   });
-  bindViewPopover($('zoom'), $('zoomOptions'), dismiss => {
-    $('fitBoard').onclick = () => { fit(); dismiss(); };
-    $('fitSelection').onclick = () => { fitSelected(); dismiss(); };
-    return zoomPercent;
-  }, $('zoomtools'));
+  bindViewPopover($('zoom'), $('zoomOptions'), () => zoomPercent, $('zoomtools'));
+  function hasFitSelection() {
+    return !sequencePreview && (selection.size > 0 || !!selectedIndex);
+  }
+  function syncFitControl() {
+    const selected = hasFitSelection();
+    const label = selected ? 'Fit selection' : 'Fit board';
+    fitDot.style.display = selected ? '' : 'none';
+    $('fit').setAttribute('aria-label',label);
+    $('fit').title = label + ' (F)';
+  }
+  function fitCurrentView() {
+    if (!hasFitSelection()) return fit();
+    if (selectedIndex) return fit(board.nodes.filter(node => node.axes?.some(axis => axis.index === selectedIndex)));
+    fitSelected();
+  }
   function fitSelected() {
     fit(board.nodes.filter(node => selection.has(node.id)));
   }
@@ -3294,7 +3311,7 @@
   function setSequencePreview(preview) {
     sequencePreview = preview;
     $('app').classList.toggle('sequence-preview', !!preview);
-    for (const id of ['insert','select','hand','undo','redo','undoToolbar','redoToolbar','canvasSettings','source','export','fitSelection']) {
+    for (const id of ['insert','select','hand','undo','redo','undoToolbar','redoToolbar','canvasSettings','source','export']) {
       $(id).inert = !!preview;
     }
     canvas.setAttribute('aria-label', preview ? 'Step preview canvas. Drag to pan.' : canvasLabel);
@@ -3536,7 +3553,7 @@
     export: () => post('exportSvg'),
     out: () => zoom(camera.z / 1.25),
     in: () => zoom(camera.z * 1.25),
-    fit: () => fit(),
+    fit: fitCurrentView,
     close,
     help: () =>
       modal('Canvas controls', (body) => {
@@ -3544,7 +3561,7 @@
         const groups = {
           'Navigate': [
             ['Select or pan tool','V or H'], ['Pan temporarily','Space + drag'],
-            ['Zoom',mod + ' + scroll'], ['Fit board','F'], ['Fit selection','Shift + F'],
+            ['Zoom',mod + ' + scroll'], ['Fit board or selection','F'],
           ],
           'Draw and edit': [
             ['Insert an object','I'], ['Edit selected object','Double-click or F2'],
@@ -3774,8 +3791,7 @@
     if (key === 'f') {
       e.preventDefault();
       e.stopPropagation();
-      if (e.shiftKey && selection.size) fitSelected();
-      else fit();
+      fitCurrentView();
       return;
     }
     if (key === 'enter') {

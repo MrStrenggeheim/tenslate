@@ -510,15 +510,6 @@ h1 {
   height: 6px;
   background: var(--muted);
 }
-.zoom-actions {
-  display: grid;
-  margin-top: 8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
-}
-.zoom-actions button {
-  justify-content: flex-start;
-}
 #inspector {
   max-height:100%;
   flex: 1;
@@ -1134,15 +1125,16 @@ dialog::backdrop {
 }
 #zoomtools .divider { margin-inline: 3px; }
 #zoom { min-width: 54px; }
-#zoomOptions:popover-open {
+.zoom-controls {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
+  gap: 3px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
-#zoomOptions #in { grid-column: 3; }
-#zoomOptions .zoom-scale { grid-area: 1 / 2; }
-#zoomOptions .zoom-actions, #canvasSettings { grid-column: 1 / -1; }
-#canvasSettings { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+#zoomPercent { width: 100%; min-width: 0; }
 #selectionTools [data-selection-action="edit"] { font-weight: 600; }
 #app:has(#inspector:not([hidden])) #selectionTools [data-selection-action="edit"],
 #app:has(#invalid:not([hidden])) #selectionTools { display: none; }

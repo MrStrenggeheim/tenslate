@@ -73,17 +73,15 @@
         <button id="zoom" title="Zoom options" aria-label="Zoom, 100%" aria-haspopup="dialog" aria-expanded="false"
           aria-controls="zoomOptions" popovertarget="zoomOptions" disabled>100%</button>
         <div id="zoomOptions" class="view-popover" popover="auto" role="dialog" aria-label="Zoom options">
-          <button class="square" id="out" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button>
-          <button class="square" id="in" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button>
-          <div class="zoom-scale">
-            <input id="zoomPercent" type="range" min="0" step="1" aria-label="Zoom percentage">
-            <span class="zoom-reference" aria-hidden="true">100%</span>
-          </div>
-          <div class="zoom-actions">
-            <button id="fitBoard" type="button">Fit board</button>
-            <button id="fitSelection" type="button">Fit selection</button>
-          </div>
           <div id="canvasSettings" role="group" aria-label="Canvas settings"></div>
+          <div class="zoom-controls">
+            <button class="square" id="out" title="Zoom out" aria-label="Zoom out"><span data-icon="minus"></span></button>
+            <div class="zoom-scale">
+              <input id="zoomPercent" type="range" min="0" step="1" aria-label="Zoom percentage">
+              <span class="zoom-reference" aria-hidden="true">100%</span>
+            </div>
+            <button class="square" id="in" title="Zoom in" aria-label="Zoom in"><span data-icon="plus"></span></button>
+          </div>
         </div>
         <span class="divider"></span>
         <button class="square" id="fit" title="Fit board (F)" aria-label="Fit board">

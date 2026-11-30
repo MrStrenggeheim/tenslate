@@ -35,9 +35,9 @@ A custom definition travels with the board file. Remove its live and saved-step 
 
 Objects store position, width and height in whole cells.
 Set a node to 3 × 5 cells and drag it across the canvas. All four edges stay aligned.
-Open the zoom percentage menu for zoom, framing, grid size, tensor shape, and index dimension visibility.
-Use the arrow keys for one-cell moves, Shift + arrows for five cells, and **F** to fit the drawing.
-Use **Shift+F** to fit the selected objects and **F2** to edit the selected object.
+Open the zoom percentage menu for grid size, tensor shape, index dimensions, and the zoom slider.
+Use the arrow keys for one-cell moves, Shift + arrows for five cells, and **F** or the dock’s corner icon to fit the current view.
+With a selection, the corner icon gains a dot and frames the selected objects or the tensors attached to the selected index. With no selection, it frames the whole board. Use **F2** to edit a selected object.
 Drag across empty canvas to select an area; hold Shift to add another area.
 Right-click a tensor, a selection or an index for its actions.
 Select an object to see its actions beside **Insert**.

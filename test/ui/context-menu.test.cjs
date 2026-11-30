@@ -243,7 +243,8 @@ test('object and bond menus respect selection, keyboard focus, revision and view
   ]);
   revision++;
   await pushState();
-  await page.locator('#fit').click();
+  await page.locator('#canvas').click({position:{x:2,y:2}});
+  await page.getByRole('button',{name:'Fit board',exact:true}).click();
   const inspector = page.getByRole('complementary', {name:'Selection properties'});
   for (const [id, field] of [['basis','Label'], ['expansion','Markdown and LaTeX'],
     ['legacy-equation','LaTeX'], ['source-code','Label'], ['metrics','Label'], ['snapshot','Label']]) {
