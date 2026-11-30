@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {chromium,expect}=require('@playwright/test');
-const {createBoard,apply}=require('../../model');
+const {createBoard,apply,validate}=require('../../model');
 
 test('create and connect indices, then independently edit labels and dimensions',async t=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE});
@@ -151,10 +151,12 @@ test('create and connect indices, then independently edit labels and dimensions'
   await expect(page.locator('.edge-preview')).toHaveCount(0);
   assert.equal(batches.length,count);
   // Older boards can use a readable ID as the open leg's displayed name.
-  board=apply(createBoard(),[{op:'add',kind:'tensor',id:'T',x:2,y:3}]);
-  board.nodes[0].axes=[{id:'edge',index:'2',side:'right'}];
-  board.indices=[{id:'2',dim:2}];
-  board.output=['2'];
+  board=validate({
+    ...createBoard(),
+    nodes:[{id:'T',kind:'tensor',label:'T',x:2,y:3,w:3,h:3,axes:[{id:'edge',index:'2',side:'right'}]}],
+    indices:[{id:'2',dim:2}],
+    output:['2'],
+  });
   revision++;
   await state();
   const fallback=page.locator('[data-index-label="2"]');
