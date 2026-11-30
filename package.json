@@ -1,6 +1,6 @@
 {
-  "name": "axonquill",
-  "displayName": "TenSlate — Scientific Whiteboard",
+  "name": "tenslate",
+  "displayName": "TenSlate",
   "description": "Draw tensor networks, contract indices, and connect equations and experiment results on a grid-aligned research board.",
   "publisher": "FlorianHunecke",
   "version": "0.1.10",

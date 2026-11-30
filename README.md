@@ -3,7 +3,7 @@
 Draw a tensor network, change its representation, and keep the equation, source code and experiment results beside it in VS Code.
 Each board lives in a `*.board.json` file in your research repository.
 TenSlate is the new display name for AxonQuill.
-Existing installations receive updates under `FlorianHunecke.axonquill`.
+The Marketplace extension ID is `FlorianHunecke.tenslate`. Uninstall the previous AxonQuill VSIX before installing TenSlate to avoid duplicate editor registrations.
 Board schema version 1, the `axonquill.board` editor, `axonquill.*` commands and settings, and the `axonquill-boards` icon theme ID retain their identifiers.
 Choose **Seti + TenSlate** in VS Code’s **Preferences: File Icon Theme** to show the board mark in Explorer.
 The bundled `docs/file-icons.md` describes theme setup.
