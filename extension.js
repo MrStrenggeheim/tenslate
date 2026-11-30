@@ -470,10 +470,10 @@ function activate(context) {
       resolveSource,reloadPlot,openCode:(doc,id) => openSource(doc,id,'code'),viewType,encode}),
     connectClaude:claude.connect,
     openExample:async () => {
-      const board = JSON.parse(await fs.readFile(path.join(context.extensionPath,'examples','contraction.board.json'),'utf8'));
+      const board = JSON.parse(await fs.readFile(path.join(context.extensionPath,'examples','peps.board.json'),'utf8'));
       validate(board);
       for (const node of board.nodes) if (node.kind === 'plot') node.path = '';
-      return createFile(board,'Contraction.board.json');
+      return createFile(board,'PEPS.board.json');
     },
     applyOperations:async args => {
       if (!args || !Array.isArray(args.operations) || !Number.isInteger(args.expectedRevision)) {

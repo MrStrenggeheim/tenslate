@@ -268,7 +268,7 @@ function template(board, name, x, y) {
 }
 
 function createBoard(name = 'empty') {
-  const board = {schemaVersion:1, grid:24, nodes:[], indices:[], output:[], notations:[]};
+  const board = {schemaVersion:1, grid:24, tensorShape:'round', nodes:[], indices:[], output:[], notations:[]};
   template(board, name, 2, 2);
   return validate(board);
 }

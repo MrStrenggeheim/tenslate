@@ -1,0 +1,426 @@
+{
+  "schemaVersion": 1,
+  "grid": 24,
+  "tensorShape": "round",
+  "nodes": [
+    {
+      "id": "n-c83898da-9e89-4ac2-9a9c-831f98c0daea",
+      "kind": "tensor",
+      "label": "A11",
+      "x": 2,
+      "y": 2,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-fce334da-0e7f-4df9-b715-e2b28727fa21",
+          "index": "i-9a4ca1ab-064a-4e42-9d4a-d8531ece0542",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-a0c21dfb-7cbb-4881-811d-6eaca110a514",
+          "index": "i-4bbbf3c0-7b67-42b6-a418-5ade789762a0",
+          "side": "right"
+        },
+        {
+          "id": "a-c628c92a-5aad-46c6-a4de-8fa0766f4b41",
+          "index": "i-e11a535e-369c-4e9e-ac74-36f8c3f465df",
+          "side": "bottom"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-fe4d7ac0-23b8-45f6-9879-bb7e75e407ec",
+      "kind": "tensor",
+      "label": "A12",
+      "x": 8,
+      "y": 2,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-07f2cc45-0bdd-43a1-86a6-05f35dd27253",
+          "index": "i-4bbbf3c0-7b67-42b6-a418-5ade789762a0",
+          "side": "left"
+        },
+        {
+          "id": "a-d79358a4-81d9-440a-a1e5-06a87c27cdbf",
+          "index": "i-d56fa0be-780c-4bb3-8a2c-de05ec04f416",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-f0213360-892c-464d-9eb4-26f5cf705618",
+          "index": "i-51e7b3b7-a716-4192-beb1-39562166b817",
+          "side": "right"
+        },
+        {
+          "id": "a-509d752b-1f83-4ff0-a83c-ead961b4bce5",
+          "index": "i-fdde1e57-0662-4c4c-a3c1-e108b96b3f10",
+          "side": "bottom"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-c1edd010-2790-4021-83ed-e0e9a7acbd30",
+      "kind": "tensor",
+      "label": "A13",
+      "x": 14,
+      "y": 2,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-b4eb95ab-f5c0-4e97-8db2-28380446248a",
+          "index": "i-51e7b3b7-a716-4192-beb1-39562166b817",
+          "side": "left"
+        },
+        {
+          "id": "a-c4f9ce62-492e-4a33-955e-cad2e1a74479",
+          "index": "i-5cb6775e-e71b-4094-a785-30c307cb5156",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-508a3e02-51bd-4932-b037-ad15629f7ba7",
+          "index": "i-902e0264-4dae-4199-aa61-791d49447d4c",
+          "side": "bottom"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-fb676e91-62d2-463d-857d-85a557d046ce",
+      "kind": "tensor",
+      "label": "A21",
+      "x": 2,
+      "y": 7,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-cb44e37c-7139-4232-ab79-0110694175dd",
+          "index": "i-e11a535e-369c-4e9e-ac74-36f8c3f465df",
+          "side": "top"
+        },
+        {
+          "id": "a-9068a621-8a00-4d64-8e60-f5cb148c6cd6",
+          "index": "i-38c7bcb9-dcee-44c1-8798-3db797bc39da",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-0c52b06c-d024-4f2a-9241-7c82d84e83b4",
+          "index": "i-3d4c4727-e1e9-47f4-ab74-ce3cacc24a03",
+          "side": "right"
+        },
+        {
+          "id": "a-b5a17f78-dbb7-4d37-bd4a-85d2c7f6a181",
+          "index": "i-ccb62fbc-ec39-407e-aa7e-aa12bfd6d4bc",
+          "side": "bottom"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-6154d048-5fb4-44cc-9509-844d45703074",
+      "kind": "tensor",
+      "label": "A22",
+      "x": 8,
+      "y": 7,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-022238b1-31ff-4fd8-b42f-ac84f1a038dc",
+          "index": "i-3d4c4727-e1e9-47f4-ab74-ce3cacc24a03",
+          "side": "left"
+        },
+        {
+          "id": "a-47a65417-6810-4dc1-9137-e2dec73a520e",
+          "index": "i-fdde1e57-0662-4c4c-a3c1-e108b96b3f10",
+          "side": "top"
+        },
+        {
+          "id": "a-bf3e81c4-c0f8-41e8-b68e-cf48ca3a4483",
+          "index": "i-2abd94f4-ff9f-4790-99f3-532f14b6b33e",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-18d27f29-2773-449c-b818-dade69540e32",
+          "index": "i-d9cb73aa-dc53-4cff-8b1b-78f99a76f935",
+          "side": "right"
+        },
+        {
+          "id": "a-4593c6b3-f75f-4c52-a2d2-0cb28022472d",
+          "index": "i-e1705a95-4011-4fdc-a883-6fb3597b8e72",
+          "side": "bottom"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-91203874-25c1-49ce-b125-fe6aa1e608d2",
+      "kind": "tensor",
+      "label": "A23",
+      "x": 14,
+      "y": 7,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-ff2579e2-9368-4b83-a9e6-c7c723a1647c",
+          "index": "i-d9cb73aa-dc53-4cff-8b1b-78f99a76f935",
+          "side": "left"
+        },
+        {
+          "id": "a-53c52d04-d67d-4bbb-8ebd-d77af530bb8a",
+          "index": "i-902e0264-4dae-4199-aa61-791d49447d4c",
+          "side": "top"
+        },
+        {
+          "id": "a-b9a61a5e-df2f-4bcf-afe7-4bd659464ce7",
+          "index": "i-f127f62e-7e85-4da1-b46a-f2f03ab878d8",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-b593cd78-b1f5-4009-ac30-6bcb52416139",
+          "index": "i-b2e3a466-2851-4999-8b7b-7f1575e8bc8c",
+          "side": "bottom"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-23b837f6-1617-4dfc-ba1e-cabfe4d39edd",
+      "kind": "tensor",
+      "label": "A31",
+      "x": 2,
+      "y": 12,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-bf3999fa-3387-4e1d-927e-b99714a20f8d",
+          "index": "i-ccb62fbc-ec39-407e-aa7e-aa12bfd6d4bc",
+          "side": "top"
+        },
+        {
+          "id": "a-7995d149-cde8-4a0e-b201-60624eb79044",
+          "index": "i-73b6ce3d-1092-4cfc-847a-e0dd10512534",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-923009dd-3ed7-4053-9446-1175197331eb",
+          "index": "i-a2540d01-a1cc-44e6-99ba-aa41e193d3fe",
+          "side": "right"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-c7480b5c-83e5-4285-a2cc-e5ade78761f3",
+      "kind": "tensor",
+      "label": "A32",
+      "x": 8,
+      "y": 12,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-82bf26be-877f-4c26-9345-b9c0559cdbb0",
+          "index": "i-a2540d01-a1cc-44e6-99ba-aa41e193d3fe",
+          "side": "left"
+        },
+        {
+          "id": "a-0a0f2a6c-1cb4-4c75-af94-3f482bf6829f",
+          "index": "i-e1705a95-4011-4fdc-a883-6fb3597b8e72",
+          "side": "top"
+        },
+        {
+          "id": "a-233618b2-9115-439e-809b-1688819da313",
+          "index": "i-52fbc522-601c-45c7-b04a-0f2e957a4b97",
+          "side": "bottom-right"
+        },
+        {
+          "id": "a-e5bcc9c3-743b-4eb2-b735-b1fb76ad1693",
+          "index": "i-d02b1abb-2d71-4d10-b639-c7f9601f10b2",
+          "side": "right"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "n-214a8597-5bbf-4016-8aaa-39097d3cebe5",
+      "kind": "tensor",
+      "label": "A33",
+      "x": 14,
+      "y": 12,
+      "w": 2,
+      "h": 2,
+      "axes": [
+        {
+          "id": "a-f8742223-f948-40e5-adcf-9c48f2fab917",
+          "index": "i-d02b1abb-2d71-4d10-b639-c7f9601f10b2",
+          "side": "left"
+        },
+        {
+          "id": "a-c74df50a-89c6-4b2e-9103-53352c1e4b0b",
+          "index": "i-b2e3a466-2851-4999-8b7b-7f1575e8bc8c",
+          "side": "top"
+        },
+        {
+          "id": "a-84d20be3-783d-4b00-844e-7e934d0bacc5",
+          "index": "i-72c188e6-a8f2-4e96-b984-7aeb167ba02d",
+          "side": "bottom-right"
+        }
+      ],
+      "notation": "state"
+    },
+    {
+      "id": "site-note",
+      "kind": "note",
+      "label": "Square-lattice PEPS",
+      "x": 22,
+      "y": 2,
+      "w": 12,
+      "h": 5,
+      "text": "Each site carries one physical leg ($d=2$). Neighboring sites share a virtual bond ($D=4$).\n\nCenter tensor: $A^{s}_{l r u d}$"
+    },
+    {
+      "id": "residual",
+      "kind": "plot",
+      "label": "Example residual",
+      "x": 22,
+      "y": 8,
+      "w": 12,
+      "h": 7,
+      "path": "",
+      "points": [
+        [
+          0,
+          0.91
+        ],
+        [
+          1,
+          0.5
+        ],
+        [
+          2,
+          0.3
+        ],
+        [
+          3,
+          0.21
+        ],
+        [
+          4,
+          0.14
+        ],
+        [
+          5,
+          0.09
+        ]
+      ],
+      "xLabel": "Iteration",
+      "yLabel": "Residual"
+    }
+  ],
+  "indices": [
+    {
+      "id": "i-9a4ca1ab-064a-4e42-9d4a-d8531ece0542",
+      "dim": 2
+    },
+    {
+      "id": "i-4bbbf3c0-7b67-42b6-a418-5ade789762a0",
+      "dim": 4
+    },
+    {
+      "id": "i-d56fa0be-780c-4bb3-8a2c-de05ec04f416",
+      "dim": 2
+    },
+    {
+      "id": "i-51e7b3b7-a716-4192-beb1-39562166b817",
+      "dim": 4
+    },
+    {
+      "id": "i-5cb6775e-e71b-4094-a785-30c307cb5156",
+      "dim": 2
+    },
+    {
+      "id": "i-e11a535e-369c-4e9e-ac74-36f8c3f465df",
+      "dim": 4
+    },
+    {
+      "id": "i-38c7bcb9-dcee-44c1-8798-3db797bc39da",
+      "dim": 2
+    },
+    {
+      "id": "i-3d4c4727-e1e9-47f4-ab74-ce3cacc24a03",
+      "dim": 4
+    },
+    {
+      "id": "i-fdde1e57-0662-4c4c-a3c1-e108b96b3f10",
+      "dim": 4
+    },
+    {
+      "id": "i-2abd94f4-ff9f-4790-99f3-532f14b6b33e",
+      "dim": 2
+    },
+    {
+      "id": "i-d9cb73aa-dc53-4cff-8b1b-78f99a76f935",
+      "dim": 4
+    },
+    {
+      "id": "i-902e0264-4dae-4199-aa61-791d49447d4c",
+      "dim": 4
+    },
+    {
+      "id": "i-f127f62e-7e85-4da1-b46a-f2f03ab878d8",
+      "dim": 2
+    },
+    {
+      "id": "i-ccb62fbc-ec39-407e-aa7e-aa12bfd6d4bc",
+      "dim": 4
+    },
+    {
+      "id": "i-73b6ce3d-1092-4cfc-847a-e0dd10512534",
+      "dim": 2
+    },
+    {
+      "id": "i-a2540d01-a1cc-44e6-99ba-aa41e193d3fe",
+      "dim": 4
+    },
+    {
+      "id": "i-e1705a95-4011-4fdc-a883-6fb3597b8e72",
+      "dim": 4
+    },
+    {
+      "id": "i-52fbc522-601c-45c7-b04a-0f2e957a4b97",
+      "dim": 2
+    },
+    {
+      "id": "i-d02b1abb-2d71-4d10-b639-c7f9601f10b2",
+      "dim": 4
+    },
+    {
+      "id": "i-b2e3a466-2851-4999-8b7b-7f1575e8bc8c",
+      "dim": 4
+    },
+    {
+      "id": "i-72c188e6-a8f2-4e96-b984-7aeb167ba02d",
+      "dim": 2
+    }
+  ],
+  "output": [
+    "i-9a4ca1ab-064a-4e42-9d4a-d8531ece0542",
+    "i-d56fa0be-780c-4bb3-8a2c-de05ec04f416",
+    "i-5cb6775e-e71b-4094-a785-30c307cb5156",
+    "i-38c7bcb9-dcee-44c1-8798-3db797bc39da",
+    "i-2abd94f4-ff9f-4790-99f3-532f14b6b33e",
+    "i-f127f62e-7e85-4da1-b46a-f2f03ab878d8",
+    "i-73b6ce3d-1092-4cfc-847a-e0dd10512534",
+    "i-52fbc522-601c-45c7-b04a-0f2e957a4b97",
+    "i-72c188e6-a8f2-4e96-b984-7aeb167ba02d"
+  ],
+  "notations": []
+}

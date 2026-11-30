@@ -6,7 +6,7 @@
   "properties": {
     "schemaVersion": { "const": 1 },
     "grid": { "type": "integer", "minimum": 8, "maximum": 128, "description": "Pixel size of one grid cell at 100% zoom." },
-    "tensorShape": { "enum": ["square","round"], "default":"square", "description":"Outline for generic tensor and state nodes without an explicit shape." },
+    "tensorShape": { "enum": ["square","round"], "default":"round", "description":"New boards use round ordinary tensors. An omitted convention on a legacy board renders square." },
     "nodes": { "type": "array", "items": { "$ref": "#/definitions/node" } },
     "indices": { "type": "array", "items": { "$ref": "#/definitions/index" } },
     "output": { "type": "array", "items": { "$ref": "#/definitions/id" }, "uniqueItems": true, "description": "Ordered indices retained in the network result, including retained shared indices." },

@@ -16,7 +16,7 @@ Each tensor has two legs even though only one joins the two tensors. [Glen Evenb
 
 ## Proposed editor behavior
 
-A generic square is TenSlate's default for a tensor.
+A new board displays ordinary tensor sites as circles.
 The number of legs gives the order; a different outline can convey an author's convention.
 TensorNetwork.org illustrates a vector, a matrix and a three-index tensor with the same circular outline and one, two and three legs respectively. [Illustrated examples](https://tensornetwork.org/diagrams/tensor_diagrams.png)
 Its rules allow authors to choose the shapes and shading; the sources here do not establish a field-wide frequency ranking for circles versus squares. [Tensor Diagram Rules](https://tensornetwork.org/diagrams/)

@@ -11,7 +11,7 @@ Undo restores the two tensors and their original positions.
 | --- | --- |
 | `schemaVersion` | Integer document version, currently 1. |
 | `grid` | Cell size in pixels at 100% zoom, from 8 to 128. |
-| `tensorShape` | Optional board convention for ordinary tensors: `square` (default) or `round`. |
+| `tensorShape` | Optional board convention for ordinary tensors: `round` on new boards, or `square`. Older boards that omit it use square sites. |
 | `nodes` | Tensor, equation, note, code, plot and custom notation objects. |
 | `indices` | Index IDs and their positive integer or symbolic dimensions. |
 | `output` | Index IDs retained in the result, in axis order. |

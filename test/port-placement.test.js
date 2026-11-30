@@ -62,7 +62,7 @@ test('snapped ports follow shape and size while Auto keeps the legacy distributi
 test('pinning a ring endpoint switches that bond to side routing and exports its exact path', () => {
   const board = createBoard('ring');
   const {id} = board.indices.find(index => index.attachment === 'center');
-  const matching = state => state.nodes.flatMap(node => ports(node,'rect',state.grid).filter(p => p.a.index === id));
+  const matching = state => state.nodes.flatMap(node => ports(node,'ellipse',state.grid).filter(p => p.a.index === id));
   const automatic = matching(board);
   const base = routeIndex(automatic,board.grid,false,'center');
   const axis = automatic[0].a.id;

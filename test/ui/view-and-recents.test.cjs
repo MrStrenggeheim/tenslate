@@ -121,7 +121,7 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
   await expect(grid).toBeFocused();
 
   // A board edit waits for the current revision, while a view preference applies immediately.
-  await shape.selectOption('round');
+  await shape.selectOption('square');
   await dimensions.check();
   await expect(canvas).not.toHaveClass(/hide-dimensions/);
   await expect(panel).toBeVisible();
@@ -129,11 +129,11 @@ test('Canvas settings anchor to their trigger and keep dimensions in local view 
   await editor.edit(gridEdit.operations);
   const shapeEdit = await editor.take('apply');
   assert.equal(shapeEdit.revision, gridEdit.revision + 1);
-  assert.deepEqual(shapeEdit.operations, [{op:'tensorShape',shape:'round'}]);
+  assert.deepEqual(shapeEdit.operations, [{op:'tensorShape',shape:'square'}]);
   await editor.edit(shapeEdit.operations);
   await expect(page.locator('#gridValue')).toHaveText('48 px');
-  await expect(page.locator('[data-node="a"] ellipse.body')).toBeVisible();
-  await expect(shape).toHaveValue('round');
+  await expect(page.locator('[data-node="a"] rect.body')).toBeVisible();
+  await expect(shape).toHaveValue('square');
   await expect(panel).toBeVisible();
 
   await grid.fill('52');
